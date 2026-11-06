@@ -25,7 +25,7 @@
 
 	chosen {
 		stdout-path = "serial0:921600n8";
-		bootargs = "console=tty0 console=ttyGS0 earlycon=ramlog keep_bootcon";
+		bootargs = "console=tty0 console=ttyGS0 earlycon=ramlog keep_bootcon ignore_loglevel initcall_debug slub_debug=FZ androidboot.selinux=permissive androidboot.force_normal_boot=1 androidboot.verifiedbootstate=orange firmware_class.path=/vendor/firmware";
 	};
 
 	memory@40000000 {

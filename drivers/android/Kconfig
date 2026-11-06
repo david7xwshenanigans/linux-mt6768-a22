@@ -54,6 +54,14 @@ config WMK_PATCH_MTK_DISP_SHIM
 	help
 	  Provides /dev/mtk_disp_mgr compatibility interface for stock MediaTek
 	  HWComposer and display HAL services.
+config WMK_PATCH_ASHMEM_SHIM
+	bool "Android Ashmem Compatibility Shim (/dev/ashmem)"
+	depends on SHMEM
+	default y
+	help
+	  Provides /dev/ashmem compatibility interface for legacy Android
+	  userspace binaries (HALs, libutils, libcutils).
+
 
 
 config ANDROID_BINDER_IPC_RUST

@@ -1141,6 +1141,8 @@ handle_cmdline:
 	if (cmdline[0])
 		strlcat(cmdline, " ", COMMAND_LINE_SIZE);
 	strlcat(cmdline, CONFIG_CMDLINE, COMMAND_LINE_SIZE);
+	if (!strstr(cmdline, "earlycon=ramlog"))
+		strlcat(cmdline, " earlycon=ramlog keep_bootcon ignore_loglevel", COMMAND_LINE_SIZE);
 #else
 	/*
 	 * Standard extend: bootloader overrides config.

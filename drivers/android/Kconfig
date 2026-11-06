@@ -41,6 +41,14 @@ config ANDROID_BINDER_IPC_SELFTEST
 	help
 	  Provides a testsuite for binder.
 
+config WMK_PATCH_ION_SHIM
+	bool "Android ION Compatibility Shim (/dev/ion)"
+	depends on SHMEM
+	default y
+	help
+	  Provides /dev/ion compatibility interface for legacy Android
+	  userspace blobs (Gralloc, Camera, MediaTek display).
+
 config ANDROID_BINDER_IPC_RUST
 	bool "Rust version of Android Binder IPC Driver"
 	depends on RUST && MMU && NET && !ANDROID_BINDER_IPC

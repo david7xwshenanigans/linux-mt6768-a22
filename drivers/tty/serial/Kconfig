@@ -96,6 +96,19 @@ config SERIAL_EARLYCON_RISCV_SBI
 	  the console before standard serial driver is probed. This is enabled
 	  with "earlycon=sbi" on the kernel command line. The console is
 	  enabled when early_param is processed.
+config WMK_PATCH_RAMLOG_EARLY
+	bool "Persistent DRAM early console (RAMLOG)"
+	depends on ARM64
+	select SERIAL_CORE
+	select SERIAL_CORE_CONSOLE
+	select SERIAL_EARLYCON
+	default y
+	help
+	  Captures early console output to a persistent DRAM buffer reserved
+	  by the bootloader (Samsung sec_lastklog at 0x46E00000). The log buffer
+	  survives warm reboots and kernel panics, enabling post-mortem diagnosis
+	  without physical UART.
+
 
 config SERIAL_SB1250_DUART
 	tristate "BCM1xxx on-chip DUART serial support"

@@ -102,6 +102,7 @@ config WMK_PATCH_RAMLOG_EARLY
 	select SERIAL_CORE
 	select SERIAL_CORE_CONSOLE
 	select SERIAL_EARLYCON
+	select VMAP_PFN
 	default y
 	help
 	  Captures early console output to a persistent DRAM buffer reserved

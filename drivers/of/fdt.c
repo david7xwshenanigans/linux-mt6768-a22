@@ -1133,8 +1133,30 @@ handle_cmdline:
 	 */
 #ifdef CONFIG_CMDLINE
 #if defined(CONFIG_CMDLINE_EXTEND)
-	strlcat(cmdline, " ", COMMAND_LINE_SIZE);
+#if defined(CONFIG_WMK_PATCH_CMDLINE_REVERSE)
+	/*
+	 * Config overrides bootloader: bootloader args were copied into cmdline
+	 * above; append space and CONFIG_CMDLINE so config options take precedence.
+	 */
+	if (cmdline[0])
+		strlcat(cmdline, " ", COMMAND_LINE_SIZE);
 	strlcat(cmdline, CONFIG_CMDLINE, COMMAND_LINE_SIZE);
+#else
+	/*
+	 * Standard extend: bootloader overrides config.
+	 * CONFIG_CMDLINE is prepended, bootloader args appended.
+	 */
+	if (cmdline[0]) {
+		char orig_cmdline[COMMAND_LINE_SIZE];
+
+		strscpy(orig_cmdline, cmdline, COMMAND_LINE_SIZE);
+		strscpy(cmdline, CONFIG_CMDLINE, COMMAND_LINE_SIZE);
+		strlcat(cmdline, " ", COMMAND_LINE_SIZE);
+		strlcat(cmdline, orig_cmdline, COMMAND_LINE_SIZE);
+	} else {
+		strscpy(cmdline, CONFIG_CMDLINE, COMMAND_LINE_SIZE);
+	}
+#endif
 #elif defined(CONFIG_CMDLINE_FORCE)
 	strscpy(cmdline, CONFIG_CMDLINE, COMMAND_LINE_SIZE);
 #else

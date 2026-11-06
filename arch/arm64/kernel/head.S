@@ -83,16 +83,53 @@
 	 *  x21        primary_entry() .. start_kernel()        FDT pointer passed at boot in x0
 	 */
 SYM_CODE_START(primary_entry)
+	/* Early boot checkpoint: write 'BOOT' magic, CurrentEL, FDT, step 1 */
+	movz	x9, #0x46e0, lsl #16
+	movz	w10, #0x4f42
+	movk	w10, #0x544f, lsl #16
+	str	w10, [x9]
+	mrs	x10, CurrentEL
+	str	w10, [x9, #4]
+	str	w0, [x9, #8]
+	mov	w10, #0x1
+	str	w10, [x9, #12]
+	dc	civac, x9
+	dsb	sy
+
+	movz	x9, #0x4d06, lsl #16
+	movz	w10, #0x4f42
+	movk	w10, #0x544f, lsl #16
+	str	w10, [x9]
+	mrs	x10, CurrentEL
+	str	w10, [x9, #4]
+	str	w0, [x9, #8]
+	mov	w10, #0x1
+	str	w10, [x9, #12]
+	dc	civac, x9
+	dsb	sy
+
 	bl	record_mmu_state
 	bl	preserve_boot_args
 
+	/* Checkpoint 2: args preserved */
+	movz	x9, #0x46e0, lsl #16
+	mov	w10, #0x2
+	str	w10, [x9, #12]
+	str	w19, [x9, #16]
+	dc	civac, x9
+	dsb	sy
 	adrp	x1, early_init_stack
 	mov	sp, x1
 	mov	x29, xzr
 	adrp	x0, __pi_init_idmap_pg_dir
 	mov	x1, xzr
 	bl	__pi_create_init_idmap
-
+	/* Checkpoint 3: idmap created */
+	movz	x9, #0x46e0, lsl #16
+	mov	w10, #0x3
+	str	w10, [x9, #12]
+	dc	civac, x9
+	dsb	sy
 	/*
 	 * If the page tables have been populated with non-cacheable
 	 * accesses (MMU disabled), invalidate those tables again to
@@ -119,7 +156,13 @@ SYM_CODE_START(primary_entry)
 1:	mov	x0, x19
 	bl	init_kernel_el			// w0=cpu_boot_mode
 	mov	x20, x0
-
+	/* Checkpoint 4: init_kernel_el completed */
+	movz	x9, #0x46e0, lsl #16
+	mov	w10, #0x4
+	str	w10, [x9, #12]
+	str	w20, [x9, #20]
+	dc	civac, x9
+	dsb	sy
 	/*
 	 * The following calls CPU setup code, see arch/arm64/mm/proc.S for
 	 * details.
@@ -127,6 +170,12 @@ SYM_CODE_START(primary_entry)
 	 * the TCR will have been set.
 	 */
 	bl	__cpu_setup			// initialise processor
+	/* Checkpoint 5: cpu_setup completed */
+	movz	x9, #0x46e0, lsl #16
+	mov	w10, #0x5
+	str	w10, [x9, #12]
+	dc	civac, x9
+	dsb	sy
 	b	__primary_switch
 SYM_CODE_END(primary_entry)
 
@@ -505,6 +554,13 @@ SYM_FUNC_START_LOCAL(__no_granule_support)
 SYM_FUNC_END(__no_granule_support)
 
 SYM_FUNC_START_LOCAL(__primary_switch)
+	/* Checkpoint 6: entering __primary_switch right before MMU enable */
+	movz	x9, #0x46e0, lsl #16
+	mov	w10, #0x6
+	str	w10, [x9, #12]
+	dc	civac, x9
+	dsb	sy
+
 	adrp	x1, reserved_pg_dir
 	adrp	x2, __pi_init_idmap_pg_dir
 	bl	__enable_mmu

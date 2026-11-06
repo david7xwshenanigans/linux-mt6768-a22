@@ -5,3 +5,4 @@ obj-$(CONFIG_ANDROID_BINDERFS)		+= binderfs.o
 obj-$(CONFIG_ANDROID_BINDER_IPC)	+= binder.o binder_alloc.o
 obj-$(CONFIG_ANDROID_BINDER_IPC_RUST)	+= binder/
 obj-$(CONFIG_WMK_PATCH_ION_SHIM)	+= ion_shim.o
+obj-$(CONFIG_WMK_PATCH_MTK_DISP_SHIM)	+= mtk_disp_shim.o

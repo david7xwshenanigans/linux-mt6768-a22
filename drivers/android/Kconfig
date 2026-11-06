@@ -1,12 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0
 menu "Android"
 
-config ANDROID_BINDER_IPC_RUST
-	bool "Android Binder IPC Driver"
+config ANDROID_BINDER_IPC
+	bool "Android Binder IPC Driver (C)"
 	depends on MMU
-	depends on NET
-	depends on RUST
-	default n
+	default y
 	help
 	  Binder is used in Android for both communication between processes,
 	  and remote method invocation.
@@ -15,9 +13,19 @@ config ANDROID_BINDER_IPC_RUST
 	  Android process, using Binder to identify, invoke and pass arguments
 	  between said processes.
 
+config ANDROID_BINDERFS
+	bool "Android Binderfs filesystem"
+	depends on ANDROID_BINDER_IPC
+	default y
+	help
+	  Binderfs is a pseudo-filesystem for the Android Binder IPC driver
+	  which can be mounted per-ipc namespace allowing to run multiple
+	  instances of Android.
+	  Each binderfs mount initially only contains a binder-control device.
+
 config ANDROID_BINDER_DEVICES
 	string "Android Binder devices"
-	depends on ANDROID_BINDER_IPC_RUST
+	depends on ANDROID_BINDER_IPC || ANDROID_BINDER_IPC_RUST
 	default "binder,hwbinder,vndbinder"
 	help
 	  Default value for the binder.devices parameter.
@@ -26,5 +34,17 @@ config ANDROID_BINDER_DEVICES
 	  that specifies the names of the binder device nodes that will be
 	  created. Each binder device has its own context manager, and is
 	  therefore logically separated from the other devices.
+
+config ANDROID_BINDER_IPC_SELFTEST
+	bool "Android Binder IPC Driver Selftest"
+	depends on ANDROID_BINDER_IPC
+	help
+	  Provides a testsuite for binder.
+
+config ANDROID_BINDER_IPC_RUST
+	bool "Rust version of Android Binder IPC Driver"
+	depends on RUST && MMU && NET && !ANDROID_BINDER_IPC
+	help
+	  This enables the Rust implementation of the Binder driver.
 
 endmenu

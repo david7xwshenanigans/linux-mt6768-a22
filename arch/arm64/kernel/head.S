@@ -58,13 +58,18 @@
 	/*
 	 * DO NOT MODIFY. Image header expected by Linux boot-loaders.
 	 */
+#ifdef CONFIG_EFI
 	efi_signature_nop			// special NOP to identity as PE/COFF executable
 	b	primary_entry			// branch to kernel start, magic
-	.quad	0				// Image load offset from start of RAM, little-endian
+#else
+	b	primary_entry			// branch to kernel start (stock LK compatible)
+	.long	0
+#endif
+	.quad	0x80000				// Image load offset from start of RAM, little-endian
 	le64sym	_kernel_size_le			// Effective size of kernel image, little-endian
 	le64sym	_kernel_flags_le		// Informative flags, little-endian
 	.quad	0				// reserved
-	.quad	0				// reserved
+	.quad	0xecefecef			// reserved (Samsung PROCA header magic)
 	.quad	0				// reserved
 	.ascii	ARM64_IMAGE_MAGIC		// Magic number
 	.long	.Lpe_header_offset		// Offset to the PE header.
@@ -83,41 +88,41 @@
 	 *  x21        primary_entry() .. start_kernel()        FDT pointer passed at boot in x0
 	 */
 SYM_CODE_START(primary_entry)
-	/* Early boot checkpoint: write 'BOOT' magic, CurrentEL, FDT, step 1 */
-	movz	x9, #0x46e0, lsl #16
-	movz	w10, #0x4f42
-	movk	w10, #0x544f, lsl #16
-	str	w10, [x9]
-	mrs	x10, CurrentEL
-	str	w10, [x9, #4]
-	str	w0, [x9, #8]
-	mov	w10, #0x1
-	str	w10, [x9, #12]
-	dc	civac, x9
-	dsb	sy
-
-	movz	x9, #0x4d06, lsl #16
-	movz	w10, #0x4f42
-	movk	w10, #0x544f, lsl #16
-	str	w10, [x9]
-	mrs	x10, CurrentEL
-	str	w10, [x9, #4]
-	str	w0, [x9, #8]
-	mov	w10, #0x1
-	str	w10, [x9, #12]
-	dc	civac, x9
-	dsb	sy
-
 	bl	record_mmu_state
 	bl	preserve_boot_args
 
-	/* Checkpoint 2: args preserved */
-	movz	x9, #0x46e0, lsl #16
+	/*
+	 * Early boot checkpoint in MTK ramlog window (0x4D060000, 32-byte header):
+	 *   +0:  'BOOT' magic (0x544f4f42)
+	 *   +4:  CurrentEL
+	 *   +8:  FDT physical address (w21)
+	 *   +12: checkpoint step (1..6)
+	 *   +16: initial MMU state (w19)
+	 *   +20: init_kernel_el boot mode (w20)
+	 *   +24: 'MAIN' marker (0x4e49414d)
+	 *   +28: reserved (0)
+	 * Skip physical writes if entered with MMU+caches enabled (x19 != 0).
+	 */
+	cbnz	x19, 10f
+	movz	x9, #0x4d06, lsl #16
+	movz	w10, #0x4f42
+	movk	w10, #0x544f, lsl #16
+	str	w10, [x9, #0]
+	mrs	x10, CurrentEL
+	str	w10, [x9, #4]
+	str	w21, [x9, #8]
 	mov	w10, #0x2
 	str	w10, [x9, #12]
 	str	w19, [x9, #16]
+	str	wzr, [x9, #20]
+	movz	w10, #0x414d
+	movk	w10, #0x4e49, lsl #16
+	str	w10, [x9, #24]
+	str	wzr, [x9, #28]
+	dmb	sy
 	dc	civac, x9
 	dsb	sy
+10:
 	adrp	x1, early_init_stack
 	mov	sp, x1
 	mov	x29, xzr
@@ -125,11 +130,14 @@ SYM_CODE_START(primary_entry)
 	mov	x1, xzr
 	bl	__pi_create_init_idmap
 	/* Checkpoint 3: idmap created */
-	movz	x9, #0x46e0, lsl #16
+	cbnz	x19, 11f
+	movz	x9, #0x4d06, lsl #16
 	mov	w10, #0x3
 	str	w10, [x9, #12]
+	dmb	sy
 	dc	civac, x9
 	dsb	sy
+11:
 	/*
 	 * If the page tables have been populated with non-cacheable
 	 * accesses (MMU disabled), invalidate those tables again to
@@ -156,11 +164,12 @@ SYM_CODE_START(primary_entry)
 1:	mov	x0, x19
 	bl	init_kernel_el			// w0=cpu_boot_mode
 	mov	x20, x0
-	/* Checkpoint 4: init_kernel_el completed */
-	movz	x9, #0x46e0, lsl #16
+	/* Checkpoint 4: init_kernel_el completed (MMU is now guaranteed off) */
+	movz	x9, #0x4d06, lsl #16
 	mov	w10, #0x4
 	str	w10, [x9, #12]
 	str	w20, [x9, #20]
+	dmb	sy
 	dc	civac, x9
 	dsb	sy
 	/*
@@ -171,9 +180,10 @@ SYM_CODE_START(primary_entry)
 	 */
 	bl	__cpu_setup			// initialise processor
 	/* Checkpoint 5: cpu_setup completed */
-	movz	x9, #0x46e0, lsl #16
+	movz	x9, #0x4d06, lsl #16
 	mov	w10, #0x5
 	str	w10, [x9, #12]
+	dmb	sy
 	dc	civac, x9
 	dsb	sy
 	b	__primary_switch
@@ -555,9 +565,10 @@ SYM_FUNC_END(__no_granule_support)
 
 SYM_FUNC_START_LOCAL(__primary_switch)
 	/* Checkpoint 6: entering __primary_switch right before MMU enable */
-	movz	x9, #0x46e0, lsl #16
+	movz	x9, #0x4d06, lsl #16
 	mov	w10, #0x6
 	str	w10, [x9, #12]
+	dmb	sy
 	dc	civac, x9
 	dsb	sy
 

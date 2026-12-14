@@ -223,7 +223,6 @@ struct mtk_dsi {
 	u32 data_rate;
 #ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
 	unsigned long hs_rate;
-	bool ext_te_disabled;
 #endif
 
 	unsigned long mode_flags;
@@ -404,11 +403,8 @@ static void mtk_dsi_rxtx_control(struct mtk_dsi *dsi)
 		regval |= DIS_EOT;
 
 #ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
-	if (!(dsi->mode_flags & MIPI_DSI_MODE_VIDEO)) {
-		if (!dsi->ext_te_disabled)
-			regval |= EXT_TE_EN;
+	if (!(dsi->mode_flags & MIPI_DSI_MODE_VIDEO))
 		writel(DSI_WMEM_CONTI, dsi->regs + DSI_MEM_CONTI);
-	}
 #endif
 
 	writel(regval, dsi->regs + DSI_TXRX_CTRL);
@@ -894,17 +890,10 @@ void mtk_dsi_cmd_trigger(struct device *dev)
 	ret = readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
 				 !(val & DSI_BUSY), 10, 50000);
 	if (ret) {
-		if (!dsi->ext_te_disabled) {
-			dev_warn(dsi->dev,
-				 "CMD mode TE wait timed out, falling back to free-run CMD trigger\n");
-			dsi->ext_te_disabled = true;
-			mtk_dsi_stop(dsi);
-			mtk_dsi_reset_engine(dsi);
-			mtk_dsi_mask(dsi, DSI_TXRX_CTRL, EXT_TE_EN, 0);
-		} else {
-			mtk_dsi_stop(dsi);
-			mtk_dsi_reset_engine(dsi);
-		}
+		dev_warn_once(dsi->host.dev,
+			      "CMD mode DSI busy timeout, resetting engine\n");
+		mtk_dsi_stop(dsi);
+		mtk_dsi_reset_engine(dsi);
 	}
 
 	writel(DSI_CMDQ_MEM_START, dsi->regs + dsi->driver_data->reg_cmdq_off);

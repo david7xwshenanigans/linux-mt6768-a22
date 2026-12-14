@@ -126,7 +126,11 @@ static void mtk_drm_finish_page_flip(struct mtk_crtc *mtk_crtc)
 	drm_crtc_handle_vblank(&mtk_crtc->base);
 
 #if IS_REACHABLE(CONFIG_MTK_CMDQ)
-	if (mtk_crtc->cmdq_client.chan)
+	if (mtk_crtc->cmdq_client.chan
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	    && !mtk_crtc->cmd_mode
+#endif
+	    )
 		return;
 #endif
 

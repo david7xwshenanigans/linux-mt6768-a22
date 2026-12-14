@@ -878,8 +878,9 @@ static irqreturn_t mt6768_afe_irq_handler(int irq_id, void *dev)
 static int mt6768_afe_runtime_suspend(struct device *dev)
 {
 	struct mtk_base_afe *afe = dev_get_drvdata(dev);
+	struct mt6768_afe_private *afe_priv = afe->platform_priv;
 
-	if (!afe->regmap)
+	if (!afe->regmap || afe_priv->pm_runtime_bypass_reg_ctl)
 		goto skip_regmap;
 
 	/* disable AFE */
@@ -899,13 +900,14 @@ skip_regmap:
 static int mt6768_afe_runtime_resume(struct device *dev)
 {
 	struct mtk_base_afe *afe = dev_get_drvdata(dev);
+	struct mt6768_afe_private *afe_priv = afe->platform_priv;
 	int ret;
 
 	ret = mt6768_afe_enable_clock(afe);
 	if (ret)
 		return ret;
 
-	if (!afe->regmap)
+	if (!afe->regmap || afe_priv->pm_runtime_bypass_reg_ctl)
 		return 0;
 
 	regcache_cache_only(afe->regmap, false);

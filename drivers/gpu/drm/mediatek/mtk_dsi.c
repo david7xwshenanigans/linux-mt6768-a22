@@ -14,6 +14,7 @@
 #include <linux/phy/phy.h>
 #include <linux/platform_device.h>
 #include <linux/reset.h>
+#include <linux/soc/mediatek/mtk-mutex.h>
 #include <linux/units.h>
 
 #include <video/mipi_display.h>
@@ -880,7 +881,7 @@ bool mtk_dsi_is_enabled(struct device *dev)
 	return dsi && dsi->enabled && dsi->refcount > 0;
 }
 
-void mtk_dsi_cmd_trigger(struct device *dev)
+void mtk_dsi_cmd_trigger(struct device *dev, struct mtk_mutex *mutex)
 {
 	struct mtk_dsi *dsi = dev_get_drvdata(dev);
 	u32 val;
@@ -893,14 +894,27 @@ void mtk_dsi_cmd_trigger(struct device *dev)
 	if (!dsi->enabled || dsi->refcount <= 0)
 		goto out_unlock;
 
+	/*
+	 * Wait for the previous frame transfer to complete before toggling
+	 * MUTEX_EN; enabling MUTEX_EN while DSI_BUSY is still set lets the
+	 * previous frame's EOF auto-clear MUTEX_EN right before the new
+	 * DSI_START, leaving DSI waiting forever for pixels.
+	 */
 	ret = readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
 				 !(val & DSI_BUSY), 10, 50000);
 	if (ret) {
 		dev_warn_once(dsi->host.dev,
 			      "CMD mode DSI busy timeout, resetting engine\n");
+		if (mutex)
+			mtk_mutex_disable(mutex);
 		mtk_dsi_stop(dsi);
 		mtk_dsi_reset_engine(dsi);
 		writel(DSI_WMEM_CONTI, dsi->regs + DSI_MEM_CONTI);
+	}
+
+	if (mutex) {
+		mtk_mutex_disable(mutex);
+		mtk_mutex_enable(mutex);
 	}
 
 	writel(DSI_CMDQ_MEM_START, dsi->regs + dsi->driver_data->reg_cmdq_off);

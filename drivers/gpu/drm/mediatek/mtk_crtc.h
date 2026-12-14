@@ -27,14 +27,17 @@ void mtk_crtc_async_update(struct drm_crtc *crtc, struct drm_plane *plane,
 struct device *mtk_crtc_dma_dev_get(struct drm_crtc *crtc);
 struct device *mtk_crtc_mmsys_dev_get(struct drm_crtc *crtc);
 
+struct mtk_mutex;
+
 #ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
 bool mtk_dsi_is_cmd_mode(struct device *dev);
 bool mtk_dsi_is_enabled(struct device *dev);
-void mtk_dsi_cmd_trigger(struct device *dev);
+void mtk_dsi_cmd_trigger(struct device *dev, struct mtk_mutex *mutex);
 #else
 static inline bool mtk_dsi_is_cmd_mode(struct device *dev) { return false; }
 static inline bool mtk_dsi_is_enabled(struct device *dev) { return false; }
-static inline void mtk_dsi_cmd_trigger(struct device *dev) { }
+static inline void mtk_dsi_cmd_trigger(struct device *dev,
+				       struct mtk_mutex *mutex) { }
 #endif
 
 #endif /* MTK_CRTC_H */

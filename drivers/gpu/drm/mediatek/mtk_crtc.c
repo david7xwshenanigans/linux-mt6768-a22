@@ -633,10 +633,8 @@ static void mtk_crtc_update_config(struct mtk_crtc *mtk_crtc, bool needs_vblank)
 		mtk_crtc->config_updating = false;
 		spin_unlock_irqrestore(&mtk_crtc->config_lock, flags);
 
-		if (mtk_dsi_is_enabled(dsi_comp->dev)) {
-			mtk_mutex_enable(mtk_crtc->mutex);
-			mtk_dsi_cmd_trigger(dsi_comp->dev);
-		}
+		if (mtk_dsi_is_enabled(dsi_comp->dev))
+			mtk_dsi_cmd_trigger(dsi_comp->dev, mtk_crtc->mutex);
 		goto update_config_out;
 	}
 #endif
@@ -914,10 +912,8 @@ static void mtk_crtc_cmd_refresh_work_fn(struct work_struct *work)
 
 	mutex_lock(&mtk_crtc->hw_lock);
 	if (mtk_crtc->enabled && mtk_crtc->cmd_mode &&
-	    mtk_dsi_is_enabled(dsi_comp->dev)) {
-		mtk_mutex_enable(mtk_crtc->mutex);
-		mtk_dsi_cmd_trigger(dsi_comp->dev);
-	}
+	    mtk_dsi_is_enabled(dsi_comp->dev))
+		mtk_dsi_cmd_trigger(dsi_comp->dev, mtk_crtc->mutex);
 	mutex_unlock(&mtk_crtc->hw_lock);
 
 	if (READ_ONCE(mtk_crtc->enabled) && mtk_crtc->cmd_mode)

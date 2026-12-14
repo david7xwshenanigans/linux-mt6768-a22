@@ -1270,14 +1270,6 @@ static ssize_t mtk_dsi_host_transfer(struct mipi_dsi_host *host,
 		if (ret)
 			goto restore_dsi_mode;
 	}
-#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
-	else {
-		mtk_dsi_wait_for_idle(dsi);
-		mtk_dsi_stop(dsi);
-		if (dsi->enabled && (msg->flags & MIPI_DSI_MSG_USE_LPM))
-			mtk_dsi_clk_hs_mode(dsi, 0);
-	}
-#endif
 
 	if (MTK_DSI_HOST_IS_READ(msg->type))
 		irq_flag |= LPRX_RD_RDY_INT_FLAG;
@@ -1327,11 +1319,6 @@ restore_dsi_mode:
 		mtk_dsi_start(dsi);
 	}
 #ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
-	else {
-		mtk_dsi_stop(dsi);
-		if (dsi->enabled && (msg->flags & MIPI_DSI_MSG_USE_LPM))
-			mtk_dsi_clk_hs_mode(dsi, 1);
-	}
 	mutex_unlock(&dsi->cmd_lock);
 #endif
 

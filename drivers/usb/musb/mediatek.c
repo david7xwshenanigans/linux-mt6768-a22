@@ -395,7 +395,11 @@ static const struct musb_hdrc_config mtk_musb_hdrc_config = {
 
 static const struct platform_device_info mtk_dev_info = {
 	.name = "musb-hdrc",
+#ifdef CONFIG_WMK_PATCH_MUSB_UDC_NAME
+	.id = PLATFORM_DEVID_NONE,
+#else
 	.id = PLATFORM_DEVID_AUTO,
+#endif
 	.dma_mask = DMA_BIT_MASK(32),
 };
 

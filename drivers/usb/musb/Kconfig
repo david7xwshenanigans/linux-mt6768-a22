@@ -112,6 +112,15 @@ config USB_MUSB_MEDIATEK
 	select GENERIC_PHY
 	select USB_ROLE_SWITCH
 
+config WMK_PATCH_MUSB_UDC_NAME
+	bool "Register MediaTek MUSB child device as musb-hdrc"
+	depends on USB_MUSB_MEDIATEK
+	default y
+	help
+	  Use PLATFORM_DEVID_NONE for the MediaTek MUSB child platform device
+	  so the UDC registers as "musb-hdrc" instead of "musb-hdrc.N.auto",
+	  matching stock Android init.mt6768.usb.rc vendor.usb.controller.
+
 config USB_MUSB_POLARFIRE_SOC
 	tristate "Microchip PolarFire SoC platforms"
 	depends on ARCH_MICROCHIP_POLARFIRE || COMPILE_TEST

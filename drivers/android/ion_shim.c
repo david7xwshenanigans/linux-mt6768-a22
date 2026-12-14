@@ -2,22 +2,28 @@
  * ION Compatibility Shim Driver
  *
  * Provides /dev/ion ioctl compatibility for legacy Android userspace
- * binaries (Gralloc, Camera HAL, HWComposer) backed by anonymous memory
- * and DMA-BUF export infrastructure.
+ * binaries (Gralloc, Camera HAL, HWComposer) backed by shmem pages
+ * and full DMA-BUF export/mapping infrastructure.
  */
 #include <linux/compat.h>
 #include <linux/dma-buf.h>
+#include <linux/dma-mapping.h>
 #include <linux/fdtable.h>
 #include <linux/file.h>
 #include <linux/fs.h>
 #include <linux/init.h>
 #include <linux/ioctl.h>
+#include <linux/iosys-map.h>
 #include <linux/miscdevice.h>
+#include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/pagemap.h>
+#include <linux/scatterlist.h>
 #include <linux/shmem_fs.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
+#include <linux/vmalloc.h>
 #include <linux/xarray.h>
 
 #define ION_IOC_MAGIC		'I'
@@ -27,6 +33,8 @@
 #define ION_IOC_SHARE		_IOWR(ION_IOC_MAGIC, 4, struct ion_fd_data)
 #define ION_IOC_IMPORT		_IOWR(ION_IOC_MAGIC, 5, struct ion_fd_data)
 #define ION_IOC_CUSTOM		_IOWR(ION_IOC_MAGIC, 6, struct ion_custom_data)
+#define ION_IOC_SYNC		_IOWR(ION_IOC_MAGIC, 7, struct ion_fd_data)
+#define ION_IOC_HEAP_QUERY	_IOWR(ION_IOC_MAGIC, 8, struct ion_heap_query)
 
 struct ion_allocation_data {
 	size_t len;
@@ -50,6 +58,24 @@ struct ion_custom_data {
 	unsigned long arg;
 };
 
+struct ion_heap_data {
+	char name[32];
+	__u32 type;
+	__u32 heap_id;
+	__u32 reserved0;
+	__u32 reserved1;
+	__u32 reserved2;
+};
+
+struct ion_heap_query {
+	__u32 cnt;
+	__u32 reserved0;
+	__u64 heaps;
+	__u32 reserved1;
+	__u32 reserved2;
+};
+
+#ifdef CONFIG_COMPAT
 struct compat_ion_allocation_data {
 	compat_size_t len;
 	compat_size_t align;
@@ -58,7 +84,14 @@ struct compat_ion_allocation_data {
 	int handle;
 };
 
+struct compat_ion_custom_data {
+	compat_uint_t cmd;
+	compat_ulong_t arg;
+};
+
 #define COMPAT_ION_IOC_ALLOC	_IOWR(ION_IOC_MAGIC, 0, struct compat_ion_allocation_data)
+#define COMPAT_ION_IOC_CUSTOM	_IOWR(ION_IOC_MAGIC, 6, struct compat_ion_custom_data)
+#endif
 
 struct ion_shim_client {
 	struct xarray handles;
@@ -68,18 +101,178 @@ struct ion_shim_client {
 struct ion_shim_buf {
 	struct file *shmem_filp;
 	size_t size;
+	unsigned long nr_pages;
+	struct page **pages;
+	struct mutex lock;
+	unsigned int pin_cnt;
 };
+
+static int ion_shim_pin_pages_locked(struct ion_shim_buf *buf)
+{
+	struct address_space *mapping = buf->shmem_filp->f_mapping;
+	unsigned long i;
+
+	if (buf->pin_cnt > 0) {
+		buf->pin_cnt++;
+		return 0;
+	}
+
+	buf->pages = kvmalloc_array(buf->nr_pages, sizeof(*buf->pages), GFP_KERNEL);
+	if (!buf->pages)
+		return -ENOMEM;
+
+	for (i = 0; i < buf->nr_pages; i++) {
+		struct page *page = shmem_read_mapping_page(mapping, i);
+
+		if (IS_ERR(page)) {
+			while (i--)
+				put_page(buf->pages[i]);
+			kvfree(buf->pages);
+			buf->pages = NULL;
+			return PTR_ERR(page);
+		}
+		buf->pages[i] = page;
+	}
+
+	buf->pin_cnt = 1;
+	return 0;
+}
+
+static void ion_shim_unpin_pages_locked(struct ion_shim_buf *buf)
+{
+	unsigned long i;
+
+	if (!buf->pin_cnt)
+		return;
+
+	buf->pin_cnt--;
+	if (buf->pin_cnt > 0)
+		return;
+
+	if (buf->pages) {
+		for (i = 0; i < buf->nr_pages; i++)
+			put_page(buf->pages[i]);
+		kvfree(buf->pages);
+		buf->pages = NULL;
+	}
+}
 
 static struct sg_table *ion_shim_dmabuf_map(struct dma_buf_attachment *attach,
 					    enum dma_data_direction dir)
 {
-	return ERR_PTR(-ENOTSUPP);
+	struct ion_shim_buf *buf = attach->dmabuf->priv;
+	struct sg_table *sgt;
+	int ret;
+
+	if (!buf || !buf->shmem_filp)
+		return ERR_PTR(-EINVAL);
+
+	mutex_lock(&buf->lock);
+	ret = ion_shim_pin_pages_locked(buf);
+	if (ret) {
+		mutex_unlock(&buf->lock);
+		return ERR_PTR(ret);
+	}
+
+	sgt = kzalloc(sizeof(*sgt), GFP_KERNEL);
+	if (!sgt) {
+		ret = -ENOMEM;
+		goto err_unpin;
+	}
+
+	ret = sg_alloc_table_from_pages(sgt, buf->pages, buf->nr_pages,
+					0, buf->size, GFP_KERNEL);
+	if (ret)
+		goto err_free_sgt;
+
+	ret = dma_map_sgtable(attach->dev, sgt, dir, 0);
+	if (ret)
+		goto err_free_table;
+
+	mutex_unlock(&buf->lock);
+	return sgt;
+
+err_free_table:
+	sg_free_table(sgt);
+err_free_sgt:
+	kfree(sgt);
+err_unpin:
+	ion_shim_unpin_pages_locked(buf);
+	mutex_unlock(&buf->lock);
+	return ERR_PTR(ret);
 }
 
 static void ion_shim_dmabuf_unmap(struct dma_buf_attachment *attach,
-				  struct sg_table *sg,
+				  struct sg_table *sgt,
 				  enum dma_data_direction dir)
 {
+	struct ion_shim_buf *buf = attach->dmabuf->priv;
+
+	if (!sgt)
+		return;
+
+	dma_unmap_sgtable(attach->dev, sgt, dir, 0);
+	sg_free_table(sgt);
+	kfree(sgt);
+
+	if (buf) {
+		mutex_lock(&buf->lock);
+		ion_shim_unpin_pages_locked(buf);
+		mutex_unlock(&buf->lock);
+	}
+}
+
+static int ion_shim_dmabuf_vmap(struct dma_buf *dmabuf, struct iosys_map *map)
+{
+	struct ion_shim_buf *buf = dmabuf->priv;
+	void *vaddr;
+	int ret;
+
+	mutex_lock(&buf->lock);
+	ret = ion_shim_pin_pages_locked(buf);
+	if (ret) {
+		mutex_unlock(&buf->lock);
+		return ret;
+	}
+
+	vaddr = vmap(buf->pages, buf->nr_pages, VM_MAP, PAGE_KERNEL);
+	if (!vaddr) {
+		ion_shim_unpin_pages_locked(buf);
+		mutex_unlock(&buf->lock);
+		return -ENOMEM;
+	}
+	mutex_unlock(&buf->lock);
+
+	iosys_map_set_vaddr(map, vaddr);
+	return 0;
+}
+
+static void ion_shim_dmabuf_vunmap(struct dma_buf *dmabuf, struct iosys_map *map)
+{
+	struct ion_shim_buf *buf = dmabuf->priv;
+
+	if (!iosys_map_is_null(map)) {
+		vunmap(map->vaddr);
+		iosys_map_clear(map);
+	}
+
+	if (buf) {
+		mutex_lock(&buf->lock);
+		ion_shim_unpin_pages_locked(buf);
+		mutex_unlock(&buf->lock);
+	}
+}
+
+static int ion_shim_dmabuf_begin_cpu_access(struct dma_buf *dmabuf,
+					    enum dma_data_direction dir)
+{
+	return 0;
+}
+
+static int ion_shim_dmabuf_end_cpu_access(struct dma_buf *dmabuf,
+					  enum dma_data_direction dir)
+{
+	return 0;
 }
 
 static void ion_shim_dmabuf_release(struct dma_buf *dmabuf)
@@ -87,8 +280,15 @@ static void ion_shim_dmabuf_release(struct dma_buf *dmabuf)
 	struct ion_shim_buf *buf = dmabuf->priv;
 
 	if (buf) {
+		mutex_lock(&buf->lock);
+		if (buf->pin_cnt) {
+			buf->pin_cnt = 1;
+			ion_shim_unpin_pages_locked(buf);
+		}
+		mutex_unlock(&buf->lock);
 		if (buf->shmem_filp)
 			fput(buf->shmem_filp);
+		mutex_destroy(&buf->lock);
 		kfree(buf);
 	}
 }
@@ -96,20 +296,28 @@ static void ion_shim_dmabuf_release(struct dma_buf *dmabuf)
 static int ion_shim_dmabuf_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vma)
 {
 	struct ion_shim_buf *buf = dmabuf->priv;
+	int ret;
 
 	if (!buf || !buf->shmem_filp)
 		return -EINVAL;
 
-	vma->vm_file = get_file(buf->shmem_filp);
-	vma->vm_pgoff = 0;
-	return buf->shmem_filp->f_op->mmap(buf->shmem_filp, vma);
+	ret = vfs_mmap(buf->shmem_filp, vma);
+	if (ret)
+		return ret;
+
+	vma_set_file(vma, buf->shmem_filp);
+	return 0;
 }
 
 static const struct dma_buf_ops ion_shim_dma_buf_ops = {
-	.map_dma_buf	= ion_shim_dmabuf_map,
-	.unmap_dma_buf	= ion_shim_dmabuf_unmap,
-	.release	= ion_shim_dmabuf_release,
-	.mmap		= ion_shim_dmabuf_mmap,
+	.map_dma_buf		= ion_shim_dmabuf_map,
+	.unmap_dma_buf		= ion_shim_dmabuf_unmap,
+	.release		= ion_shim_dmabuf_release,
+	.mmap			= ion_shim_dmabuf_mmap,
+	.vmap			= ion_shim_dmabuf_vmap,
+	.vunmap			= ion_shim_dmabuf_vunmap,
+	.begin_cpu_access	= ion_shim_dmabuf_begin_cpu_access,
+	.end_cpu_access		= ion_shim_dmabuf_end_cpu_access,
 };
 
 static struct dma_buf *ion_shim_alloc_dmabuf(size_t len)
@@ -118,15 +326,21 @@ static struct dma_buf *ion_shim_alloc_dmabuf(size_t len)
 	struct ion_shim_buf *buf;
 	struct dma_buf *dmabuf;
 
+	if (!len || len > SIZE_MAX - PAGE_SIZE + 1)
+		return ERR_PTR(-EINVAL);
+
 	buf = kzalloc(sizeof(*buf), GFP_KERNEL);
 	if (!buf)
 		return ERR_PTR(-ENOMEM);
 
+	mutex_init(&buf->lock);
 	buf->size = PAGE_ALIGN(len);
+	buf->nr_pages = buf->size >> PAGE_SHIFT;
 	buf->shmem_filp = shmem_file_setup("ion_shmem", buf->size, EMPTY_VMA_FLAGS);
 	if (IS_ERR(buf->shmem_filp)) {
 		int ret = PTR_ERR(buf->shmem_filp);
 
+		mutex_destroy(&buf->lock);
 		kfree(buf);
 		return ERR_PTR(ret);
 	}
@@ -139,6 +353,7 @@ static struct dma_buf *ion_shim_alloc_dmabuf(size_t len)
 	dmabuf = dma_buf_export(&exp_info);
 	if (IS_ERR(dmabuf)) {
 		fput(buf->shmem_filp);
+		mutex_destroy(&buf->lock);
 		kfree(buf);
 		return dmabuf;
 	}
@@ -199,9 +414,6 @@ static long ion_shim_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
 		if (copy_from_user(&data, (void __user *)arg, sizeof(data)))
 			return -EFAULT;
 
-		if (!data.len)
-			return -EINVAL;
-
 		dmabuf = ion_shim_alloc_dmabuf(data.len);
 		if (IS_ERR(dmabuf))
 			return PTR_ERR(dmabuf);
@@ -227,6 +439,7 @@ static long ion_shim_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
 		break;
 	}
 
+#ifdef CONFIG_COMPAT
 	case COMPAT_ION_IOC_ALLOC: {
 		struct compat_ion_allocation_data cdata;
 		struct dma_buf *dmabuf;
@@ -234,9 +447,6 @@ static long ion_shim_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
 
 		if (copy_from_user(&cdata, (void __user *)arg, sizeof(cdata)))
 			return -EFAULT;
-
-		if (!cdata.len)
-			return -EINVAL;
 
 		dmabuf = ion_shim_alloc_dmabuf(cdata.len);
 		if (IS_ERR(dmabuf))
@@ -262,6 +472,7 @@ static long ion_shim_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
 		}
 		break;
 	}
+#endif
 
 	case ION_IOC_FREE: {
 		struct ion_handle_data data;
@@ -299,7 +510,7 @@ static long ion_shim_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
 		if (!dmabuf)
 			return -EINVAL;
 
-		fd = dma_buf_fd(dmabuf, O_CLOEXEC);
+		fd = get_unused_fd_flags(O_CLOEXEC);
 		if (fd < 0) {
 			dma_buf_put(dmabuf);
 			return fd;
@@ -307,9 +518,12 @@ static long ion_shim_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
 
 		data.fd = fd;
 		if (copy_to_user((void __user *)arg, &data, sizeof(data))) {
-			close_fd(fd);
+			put_unused_fd(fd);
+			dma_buf_put(dmabuf);
 			return -EFAULT;
 		}
+
+		fd_install(fd, dmabuf->file);
 		break;
 	}
 
@@ -346,8 +560,43 @@ static long ion_shim_ioctl(struct file *filp, unsigned int cmd, unsigned long ar
 		break;
 	}
 
+	case ION_IOC_SYNC: {
+		struct ion_fd_data data;
+
+		if (copy_from_user(&data, (void __user *)arg, sizeof(data)))
+			return -EFAULT;
+		return 0;
+	}
+
+	case ION_IOC_HEAP_QUERY: {
+		struct ion_heap_query query;
+		static const struct ion_heap_data heaps[] = {
+			{ .name = "ion_system_heap", .type = 0, .heap_id = 0 },
+			{ .name = "ion_mm_heap",     .type = 0, .heap_id = 1 },
+		};
+		u32 nr = ARRAY_SIZE(heaps);
+
+		if (copy_from_user(&query, (void __user *)arg, sizeof(query)))
+			return -EFAULT;
+
+		if (query.heaps) {
+			u32 copy_cnt = min_t(u32, query.cnt, nr);
+
+			if (copy_to_user(u64_to_user_ptr(query.heaps), heaps,
+					 copy_cnt * sizeof(*heaps)))
+				return -EFAULT;
+		}
+		query.cnt = nr;
+		if (copy_to_user((void __user *)arg, &query, sizeof(query)))
+			return -EFAULT;
+		return 0;
+	}
+
 	case ION_IOC_CUSTOM:
-		/* Accept vendor multimedia cache maintenance calls */
+#ifdef CONFIG_COMPAT
+	case COMPAT_ION_IOC_CUSTOM:
+#endif
+		/* Accept vendor multimedia custom/cache-sync calls */
 		return 0;
 
 	default:

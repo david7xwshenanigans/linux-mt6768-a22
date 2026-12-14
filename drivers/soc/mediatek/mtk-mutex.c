@@ -990,6 +990,42 @@ void mtk_mutex_add_comp(struct mtk_mutex *mutex,
 }
 EXPORT_SYMBOL_GPL(mtk_mutex_add_comp);
 
+void mtk_mutex_set_cmd_mode(struct mtk_mutex *mutex, bool cmd_mode)
+{
+	struct mtk_mutex_ctx *mtx = container_of(mutex, struct mtk_mutex_ctx,
+						 mutex[mutex->id]);
+	unsigned int sof_val;
+
+	WARN_ON(&mtx->mutex[mutex->id] != mutex);
+
+	if (cmd_mode) {
+		/*
+		 * Command mode uses SINGLE_MODE SOF (bits [2:0] = 0) while
+		 * preserving the DSI0 EOF select (bits [8:6]) so hardware
+		 * auto-clears MUTEX_EN at frame EOF.
+		 */
+		sof_val = mtx->data->mutex_sof[MUTEX_SOF_DSI0] & ~0x7U;
+		writel_relaxed(sof_val,
+			       mtx->regs +
+			       DISP_REG_MUTEX_SOF(mtx->data->mutex_sof_reg,
+						  mutex->id));
+
+		if (mtx->data == &mt6768_mutex_driver_data) {
+			unsigned int offset = DISP_REG_MUTEX_MOD(mtx, 16, mutex->id);
+			unsigned int reg = readl_relaxed(mtx->regs + offset);
+
+			reg |= BIT(16);
+			writel_relaxed(reg, mtx->regs + offset);
+		}
+	} else {
+		writel_relaxed(mtx->data->mutex_sof[MUTEX_SOF_DSI0],
+			       mtx->regs +
+			       DISP_REG_MUTEX_SOF(mtx->data->mutex_sof_reg,
+						  mutex->id));
+	}
+}
+EXPORT_SYMBOL_GPL(mtk_mutex_set_cmd_mode);
+
 void mtk_mutex_remove_comp(struct mtk_mutex *mutex,
 			   enum mtk_ddp_comp_id id)
 {

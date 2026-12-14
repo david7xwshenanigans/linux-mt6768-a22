@@ -359,6 +359,9 @@ static int mt6768_mt6358_dev_probe(struct platform_device *pdev)
 		}
 	}
 
+	card->num_dapm_routes = ARRAY_SIZE(mt6768_mt6358_dapm_routes) -
+				(speaker_node ? 0 : 1);
+
 	for_each_card_prelinks(card, i, dai_link) {
 		if (!dai_link->platforms->name)
 			dai_link->platforms->of_node = platform_node;

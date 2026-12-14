@@ -22,6 +22,15 @@ config DRM_MEDIATEK
 	  This driver provides kernel mode setting and
 	  buffer management to userspace.
 
+config WMK_PATCH_MTK_DSI_CMD_MODE
+	bool "MediaTek MT6768 DSI Command Mode support"
+	depends on DRM_MEDIATEK
+	default y
+	help
+	  Enable DSI Command Mode frame triggering (MUTEX single-mode SOF,
+	  DSI_MEM_CONTI, 0x2C WRITE_MEMORY_START CMDQ trigger, and periodic
+	  fbcon refresh) for command-mode OLED panels such as Samsung S6E3FC3.
+
 config DRM_MEDIATEK_DP
 	tristate "DRM DPTX Support for MediaTek SoCs"
 	depends on DRM_MEDIATEK

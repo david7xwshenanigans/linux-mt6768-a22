@@ -28,6 +28,7 @@
 #include <drm/drm_print.h>
 #include <drm/drm_probe_helper.h>
 
+#include "mtk_crtc.h"
 #include "mtk_ddp_comp.h"
 #include "mtk_disp_drv.h"
 #include "mtk_drm_drv.h"
@@ -105,6 +106,10 @@
 
 #define DSI_RACK		0x84
 #define RACK				BIT(0)
+
+#define DSI_MEM_CONTI		0x90
+#define DSI_WMEM_CONTI			0x3c
+#define DSI_CMDQ_MEM_START		0x002c3909U
 
 #define DSI_PHY_LCCON		0x104
 #define LC_HS_TX_EN			BIT(0)
@@ -216,6 +221,10 @@ struct mtk_dsi {
 	struct clk *hs_clk;
 
 	u32 data_rate;
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	unsigned long hs_rate;
+	bool ext_te_disabled;
+#endif
 
 	unsigned long mode_flags;
 	enum mipi_dsi_pixel_format format;
@@ -393,6 +402,14 @@ static void mtk_dsi_rxtx_control(struct mtk_dsi *dsi)
 
 	if (dsi->mode_flags & MIPI_DSI_MODE_NO_EOT_PACKET)
 		regval |= DIS_EOT;
+
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	if (!(dsi->mode_flags & MIPI_DSI_MODE_VIDEO)) {
+		if (!dsi->ext_te_disabled)
+			regval |= EXT_TE_EN;
+		writel(DSI_WMEM_CONTI, dsi->regs + DSI_MEM_CONTI);
+	}
+#endif
 
 	writel(regval, dsi->regs + DSI_TXRX_CTRL);
 }
@@ -710,6 +727,11 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 	}
 	bit_per_pixel = ret;
 
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	if (!(dsi->mode_flags & MIPI_DSI_MODE_VIDEO) && dsi->hs_rate)
+		dsi->data_rate = dsi->hs_rate;
+	else
+#endif
 	dsi->data_rate = DIV_ROUND_UP_ULL(dsi->vm.pixelclock * bit_per_pixel,
 					  dsi->lanes);
 
@@ -754,8 +776,21 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 	mtk_dsi_phy_timconfig(dsi);
 
 	mtk_dsi_ps_control(dsi, true);
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	if (dsi->mode_flags & MIPI_DSI_MODE_VIDEO) {
+		mtk_dsi_set_vm_cmd(dsi);
+		mtk_dsi_config_vdo_timing(dsi);
+	} else {
+		if (dsi->driver_data->has_size_ctl)
+			writel(FIELD_PREP(DSI_HEIGHT, dsi->vm.vactive) |
+			       FIELD_PREP(DSI_WIDTH, dsi->vm.hactive),
+			       dsi->regs + DSI_SIZE_CON);
+		writel(DSI_WMEM_CONTI, dsi->regs + DSI_MEM_CONTI);
+	}
+#else
 	mtk_dsi_set_vm_cmd(dsi);
 	mtk_dsi_config_vdo_timing(dsi);
+#endif
 	mtk_dsi_set_interrupt_enable(dsi);
 
 	return 0;
@@ -767,6 +802,8 @@ err_refcount:
 	dsi->refcount--;
 	return ret;
 }
+
+static void mtk_dsi_wait_for_idle(struct mtk_dsi *dsi);
 
 static void mtk_dsi_poweroff(struct mtk_dsi *dsi)
 {
@@ -785,7 +822,14 @@ static void mtk_dsi_poweroff(struct mtk_dsi *dsi)
 	 */
 	mtk_dsi_stop(dsi);
 
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	if (dsi->mode_flags & MIPI_DSI_MODE_VIDEO)
+		mtk_dsi_switch_to_cmd_mode(dsi, VM_DONE_INT_FLAG, 500);
+	else
+		mtk_dsi_wait_for_idle(dsi);
+#else
 	mtk_dsi_switch_to_cmd_mode(dsi, VM_DONE_INT_FLAG, 500);
+#endif
 	mtk_dsi_reset_engine(dsi);
 	mtk_dsi_lane0_ulp_mode_enter(dsi);
 	mtk_dsi_clk_ulp_mode_enter(dsi);
@@ -810,10 +854,64 @@ static void mtk_output_dsi_enable(struct mtk_dsi *dsi)
 	mtk_dsi_set_mode(dsi);
 	if (dsi->mode_flags & MIPI_DSI_MODE_LPM)
 		mtk_dsi_clk_hs_mode(dsi, 1);
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	if (dsi->mode_flags & MIPI_DSI_MODE_VIDEO)
+		mtk_dsi_start(dsi);
+#else
 	mtk_dsi_start(dsi);
+#endif
 
 	dsi->enabled = true;
 }
+
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+bool mtk_dsi_is_cmd_mode(struct device *dev)
+{
+	struct mtk_dsi *dsi = dev_get_drvdata(dev);
+
+	if (!dsi)
+		return false;
+
+	return !(dsi->mode_flags & MIPI_DSI_MODE_VIDEO);
+}
+
+bool mtk_dsi_is_enabled(struct device *dev)
+{
+	struct mtk_dsi *dsi = dev_get_drvdata(dev);
+
+	return dsi && dsi->enabled && dsi->refcount > 0;
+}
+
+void mtk_dsi_cmd_trigger(struct device *dev)
+{
+	struct mtk_dsi *dsi = dev_get_drvdata(dev);
+	u32 val;
+	int ret;
+
+	if (!dsi || !dsi->enabled || dsi->refcount <= 0)
+		return;
+
+	ret = readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
+				 !(val & DSI_BUSY), 10, 50000);
+	if (ret) {
+		if (!dsi->ext_te_disabled) {
+			dev_warn(dsi->dev,
+				 "CMD mode TE wait timed out, falling back to free-run CMD trigger\n");
+			dsi->ext_te_disabled = true;
+			mtk_dsi_stop(dsi);
+			mtk_dsi_reset_engine(dsi);
+			mtk_dsi_mask(dsi, DSI_TXRX_CTRL, EXT_TE_EN, 0);
+		} else {
+			mtk_dsi_stop(dsi);
+			mtk_dsi_reset_engine(dsi);
+		}
+	}
+
+	writel(DSI_CMDQ_MEM_START, dsi->regs + dsi->driver_data->reg_cmdq_off);
+	writel(1, dsi->regs + DSI_CMDQ_SIZE);
+	mtk_dsi_start(dsi);
+}
+#endif
 
 static void mtk_output_dsi_disable(struct mtk_dsi *dsi)
 {
@@ -1016,6 +1114,9 @@ static int mtk_dsi_host_attach(struct mipi_dsi_host *host,
 	dsi->lanes = device->lanes;
 	dsi->format = device->format;
 	dsi->mode_flags = device->mode_flags;
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	dsi->hs_rate = device->hs_rate;
+#endif
 	dsi->next_bridge = devm_drm_of_get_bridge(dev, dev->of_node, 1, 0);
 	if (IS_ERR(dsi->next_bridge)) {
 		ret = PTR_ERR(dsi->next_bridge);

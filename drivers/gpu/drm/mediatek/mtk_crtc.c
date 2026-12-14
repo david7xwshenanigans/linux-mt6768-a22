@@ -10,6 +10,7 @@
 #include <linux/math64.h>
 #include <linux/of.h>
 #include <linux/pm_runtime.h>
+#include <linux/workqueue.h>
 #include <linux/soc/mediatek/mtk-cmdq.h>
 #include <linux/soc/mediatek/mtk-mmsys.h>
 #include <linux/soc/mediatek/mtk-mutex.h>
@@ -77,6 +78,10 @@ struct mtk_crtc {
 	bool				config_updating;
 	/* lock for config_updating to cmd buffer */
 	spinlock_t			config_lock;
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	bool				cmd_mode;
+	struct delayed_work		cmd_refresh_work;
+#endif
 
 	struct mtk_ddp_comp		*ddp_comp[];
 };
@@ -410,7 +415,16 @@ static int mtk_crtc_ddp_hw_init(struct mtk_crtc *mtk_crtc)
 	}
 	if (!mtk_ddp_comp_add(mtk_crtc->ddp_comp[i], mtk_crtc->mutex))
 		mtk_mutex_add_comp(mtk_crtc->mutex, mtk_crtc->ddp_comp[i]->id);
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	mtk_crtc->cmd_mode = (mtk_crtc->ddp_comp[i]->id == DDP_COMPONENT_DSI0 &&
+			      mtk_dsi_is_cmd_mode(mtk_crtc->ddp_comp[i]->dev));
+	if (mtk_crtc->cmd_mode)
+		mtk_mutex_set_cmd_mode(mtk_crtc->mutex, true);
+	else
+		mtk_mutex_enable(mtk_crtc->mutex);
+#else
 	mtk_mutex_enable(mtk_crtc->mutex);
+#endif
 
 	for (i = 0; i < mtk_crtc->ddp_comp_nr; i++) {
 		struct mtk_ddp_comp *comp = mtk_crtc->ddp_comp[i];
@@ -604,6 +618,24 @@ static void mtk_crtc_update_config(struct mtk_crtc *mtk_crtc, bool needs_vblank)
 	if (pending_async_planes)
 		mtk_crtc->pending_async_planes = true;
 
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	if (mtk_crtc->cmd_mode) {
+		struct mtk_ddp_comp *dsi_comp =
+			mtk_crtc->ddp_comp[mtk_crtc->ddp_comp_nr - 1];
+
+		mtk_crtc_ddp_config(crtc, NULL);
+
+		spin_lock_irqsave(&mtk_crtc->config_lock, flags);
+		mtk_crtc->config_updating = false;
+		spin_unlock_irqrestore(&mtk_crtc->config_lock, flags);
+
+		if (mtk_dsi_is_enabled(dsi_comp->dev)) {
+			mtk_mutex_enable(mtk_crtc->mutex);
+			mtk_dsi_cmd_trigger(dsi_comp->dev);
+		}
+		goto update_config_out;
+	}
+#endif
 	if (priv->data->shadow_register) {
 		mtk_mutex_acquire(mtk_crtc->mutex);
 		mtk_crtc_ddp_config(crtc, NULL);
@@ -646,7 +678,7 @@ static void mtk_crtc_update_config(struct mtk_crtc *mtk_crtc, bool needs_vblank)
 	mtk_crtc->config_updating = false;
 	spin_unlock_irqrestore(&mtk_crtc->config_lock, flags);
 
-#if IS_REACHABLE(CONFIG_MTK_CMDQ)
+#if IS_REACHABLE(CONFIG_MTK_CMDQ) || defined(CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE)
 update_config_out:
 #endif
 	mutex_unlock(&mtk_crtc->hw_lock);
@@ -868,6 +900,28 @@ static void mtk_crtc_icc_put(void *data)
 	icc_put(data);
 }
 
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+static void mtk_crtc_cmd_refresh_work_fn(struct work_struct *work)
+{
+	struct mtk_crtc *mtk_crtc = container_of(work, struct mtk_crtc,
+						 cmd_refresh_work.work);
+	struct mtk_ddp_comp *dsi_comp =
+		mtk_crtc->ddp_comp[mtk_crtc->ddp_comp_nr - 1];
+
+	mutex_lock(&mtk_crtc->hw_lock);
+	if (mtk_crtc->enabled && mtk_crtc->cmd_mode &&
+	    mtk_dsi_is_enabled(dsi_comp->dev)) {
+		mtk_mutex_enable(mtk_crtc->mutex);
+		mtk_dsi_cmd_trigger(dsi_comp->dev);
+	}
+	mutex_unlock(&mtk_crtc->hw_lock);
+
+	if (READ_ONCE(mtk_crtc->enabled) && mtk_crtc->cmd_mode)
+		schedule_delayed_work(&mtk_crtc->cmd_refresh_work,
+				      msecs_to_jiffies(33));
+}
+#endif
+
 static void mtk_crtc_atomic_enable(struct drm_crtc *crtc,
 				   struct drm_atomic_commit *state)
 {
@@ -896,6 +950,11 @@ static void mtk_crtc_atomic_enable(struct drm_crtc *crtc,
 
 	drm_crtc_vblank_on(crtc);
 	mtk_crtc->enabled = true;
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	if (mtk_crtc->cmd_mode)
+		schedule_delayed_work(&mtk_crtc->cmd_refresh_work,
+				      msecs_to_jiffies(33));
+#endif
 }
 
 static void mtk_crtc_atomic_disable(struct drm_crtc *crtc,
@@ -909,6 +968,14 @@ static void mtk_crtc_atomic_disable(struct drm_crtc *crtc,
 	drm_dbg_driver(dev, "%s %d\n", __func__, crtc->base.id);
 	if (!mtk_crtc->enabled)
 		return;
+
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	if (mtk_crtc->cmd_mode) {
+		mtk_crtc->enabled = false;
+		cancel_delayed_work_sync(&mtk_crtc->cmd_refresh_work);
+		mtk_crtc->enabled = true;
+	}
+#endif
 
 	/* Set all pending plane state to disabled */
 	for (i = 0; i < mtk_crtc->layer_nr; i++) {
@@ -1278,6 +1345,10 @@ int mtk_crtc_create(struct drm_device *drm_dev, const unsigned int *path,
 	drm_crtc_enable_color_mgmt(&mtk_crtc->base, 0, has_ctm, gamma_lut_size);
 	mutex_init(&mtk_crtc->hw_lock);
 	spin_lock_init(&mtk_crtc->config_lock);
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	INIT_DELAYED_WORK(&mtk_crtc->cmd_refresh_work,
+			  mtk_crtc_cmd_refresh_work_fn);
+#endif
 
 #if IS_REACHABLE(CONFIG_MTK_CMDQ)
 	i = priv->mbox_index++;

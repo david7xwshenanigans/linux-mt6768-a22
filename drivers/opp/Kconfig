@@ -11,3 +11,14 @@ config PM_OPP
 	  representing individual voltage domains and provides SOC
 	  implementations a ready to use framework to manage OPPs.
 	  For more information, read <file:Documentation/power/opp.rst>
+
+config WMK_PATCH_OPP_OPTIONAL_ICC
+	bool "Ignore OPP bandwidth properties when device has no interconnects"
+	depends on PM_OPP
+	default n
+	help
+	  When a board disables an unsupported interconnect provider and
+	  deletes the interconnects property from consumer nodes while
+	  sharing SoC OPP tables that specify opp-peak-kBps/opp-avg-kBps,
+	  ignore those bandwidth properties instead of failing OPP table
+	  parsing with -EINVAL.

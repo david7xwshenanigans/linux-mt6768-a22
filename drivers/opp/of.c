@@ -775,6 +775,11 @@ static int _read_bw(struct dev_pm_opp *new_opp, struct opp_table *opp_table,
 	if (!prop)
 		return -ENODEV;
 
+#ifdef CONFIG_WMK_PATCH_OPP_OPTIONAL_ICC
+	if (!opp_table->path_count)
+		return -ENODEV;
+#endif
+
 	count = prop->length / sizeof(u32);
 	if (opp_table->path_count != count) {
 		pr_err("%s: Mismatch between %s and paths (%d %d)\n",

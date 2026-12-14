@@ -206,6 +206,10 @@ static void mtk_pmic_keys_lp_reset_setup(struct mtk_pmic_keys *keys,
 	regmap_update_bits(keys->regmap, regs->pmic_rst_reg, mask, value);
 }
 
+#ifdef CONFIG_WMK_PATCH_HARD_RESET_HOOK
+extern void a22_hard_reset_report_key(unsigned int code, bool pressed);
+#endif
+
 static irqreturn_t mtk_pmic_keys_irq_handler_thread(int irq, void *data)
 {
 	struct mtk_pmic_keys_info *info = data;
@@ -216,6 +220,10 @@ static irqreturn_t mtk_pmic_keys_irq_handler_thread(int irq, void *data)
 	key_deb &= info->regs->deb_mask;
 
 	pressed = !key_deb;
+
+#ifdef CONFIG_WMK_PATCH_HARD_RESET_HOOK
+	a22_hard_reset_report_key(info->keycode, !!pressed);
+#endif
 
 	input_report_key(info->keys->input_dev, info->keycode, pressed);
 	input_sync(info->keys->input_dev);

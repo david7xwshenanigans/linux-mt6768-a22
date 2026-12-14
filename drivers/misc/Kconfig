@@ -601,4 +601,16 @@ source "drivers/misc/keba/Kconfig"
 source "drivers/misc/amd-sbi/Kconfig"
 source "drivers/misc/rp1/Kconfig"
 source "drivers/misc/issei/Kconfig"
+
+config WMK_PATCH_HARD_RESET_HOOK
+	bool "Samsung Galaxy A22 VOL_DOWN + POWER hard-reset hook"
+	depends on INPUT && ARCH_MEDIATEK
+	default y
+	help
+	  Forces an immediate hardware TOPRGU watchdog reset when Volume Down
+	  and Power are held together for 5 seconds, running in hard-IRQ
+	  hrtimer context so it works even if userspace or workqueues hang.
+	  Pairs with MT6358 PMIC LP_TWOKEY silicon reset (8s) for dead-CPU
+	  recovery.
+
 endmenu

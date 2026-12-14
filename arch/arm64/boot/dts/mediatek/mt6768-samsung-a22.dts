@@ -20,13 +20,13 @@
 
 	aliases {
 		serial0 = &uart0;
-		mmc0 = &mmc0;
-		mmc1 = &mmc1;
+		mmc0 = &a22_mmc0;
+		mmc1 = &a22_mmc1;
 	};
 
 	chosen: chosen {
 		stdout-path = "serial0:921600n8";
-		bootargs = "console=tty0 console=ttyGS0 earlycon=ramlog keep_bootcon ignore_loglevel initcall_debug clk_ignore_unused pd_ignore_unused androidboot.selinux=permissive androidboot.force_normal_boot=1 androidboot.verifiedbootstate=orange firmware_class.path=/vendor/firmware";
+		bootargs = "console=tty0 console=ttyGS0 earlycon=ramlog keep_bootcon ignore_loglevel initcall_debug clk_ignore_unused pd_ignore_unused androidboot.hardware=mt6768 androidboot.selinux=permissive androidboot.force_normal_boot=1 androidboot.verifiedbootstate=orange firmware_class.path=/vendor/firmware";
 		kaslr-seed = <0 0>;
 	};
 
@@ -203,6 +203,83 @@
 	};
 
 	/*
+	 * Root-level MMC controllers so device_rename() exposes
+	 * /sys/devices/platform/bootdevice and /sys/devices/platform/externdevice
+	 * matching stock Android fstab.mt6768 paths.
+	 */
+	a22_mmc0: bootdevice@11230000 {
+		compatible = "mediatek,mt6768-mmc", "mediatek,mt8183-mmc";
+		reg = <0 0x11230000 0 0x1000>,
+		      <0 0x11cd0000 0 0x1000>;
+		interrupts = <GIC_SPI 100 IRQ_TYPE_LEVEL_LOW>;
+		clocks = <&topckgen CLK_TOP_MSDC50_0_SEL>,
+			 <&infracfg_ao CLK_INFRA_MSDC0>,
+			 <&infracfg_ao CLK_INFRA_MSDC0_SRC>,
+			 <&infracfg_ao CLK_INFRA_FAES_FDE>;
+		clock-names = "source", "hclk", "source_cg", "crypto";
+
+		pinctrl-0 = <&mmc0_default_pins>;
+		pinctrl-1 = <&mmc0_uhs_pins>;
+		pinctrl-names = "default", "state_uhs";
+
+		assigned-clocks = <&topckgen CLK_TOP_MSDC50_0_SEL>;
+		assigned-clock-rates = <400000000>;
+
+		bus-width = <8>;
+		max-frequency = <200000000>;
+		cap-mmc-highspeed;
+		mmc-ddr-1_8v;
+		mmc-hs200-1_8v;
+		mmc-hs400-1_8v;
+		hs400-ds-delay = <0x12814>;
+		supports-cqe;
+		cap-mmc-hw-reset;
+		no-sd;
+		no-sdio;
+		non-removable;
+		vmmc-supply = <&mt6358_vemc_reg>;
+		vqmmc-supply = <&mt6358_vio18_reg>;
+
+		status = "okay";
+	};
+
+	a22_mmc1: externdevice@11240000 {
+		compatible = "mediatek,mt6768-mmc", "mediatek,mt8183-mmc";
+		reg = <0 0x11240000 0 0x1000>,
+		      <0 0x11c90000 0 0x1000>;
+		interrupts = <GIC_SPI 101 IRQ_TYPE_LEVEL_LOW>;
+		clocks = <&topckgen CLK_TOP_MSDC30_1_SEL>,
+			 <&infracfg_ao CLK_INFRA_MSDC1>,
+			 <&infracfg_ao CLK_INFRA_MSDC1_SRC>;
+		clock-names = "source", "hclk", "source_cg";
+
+		assigned-clocks = <&apmixedsys CLK_APMIXED_MSDCPLL>,
+				  <&topckgen CLK_TOP_MSDC30_1_SEL>;
+		assigned-clock-rates = <400000000>;
+		assigned-clock-parents = <0>, <&topckgen CLK_TOP_MSDCPLL_D2>;
+
+		bus-width = <4>;
+		max-frequency = <200000000>;
+		cap-sd-highspeed;
+		sd-uhs-sdr12;
+		sd-uhs-sdr25;
+		sd-uhs-sdr50;
+		sd-uhs-sdr104;
+		sd-uhs-ddr50;
+		no-mmc;
+		no-sdio;
+		cd-gpios = <&pio 9 GPIO_ACTIVE_HIGH>;
+		vmmc-supply = <&mt6358_vmch_reg>;
+		vqmmc-supply = <&mt6358_vmc_reg>;
+
+		pinctrl-0 = <&mmc1_pins>;
+		pinctrl-1 = <&mmc1_pins>;
+		pinctrl-names = "default", "state_uhs";
+
+		status = "okay";
+	};
+
+	/*
 	 * Disabled compatibility stub nodes satisfying __fixups__ symbols in
 	 * the stock eMMC dtbo partition (a22_eur_open_w00_r02.dtbo) so LK's
 	 * ufdt_apply_overlay() succeeds cleanly without perturbing mainline
@@ -375,56 +452,11 @@
 };
 
 &mmc0 {
-	pinctrl-0 = <&mmc0_default_pins>;
-	pinctrl-1 = <&mmc0_uhs_pins>;
-	pinctrl-names = "default", "state_uhs";
-
-	assigned-clocks = <&topckgen CLK_TOP_MSDC50_0_SEL>;
-	assigned-clock-rates = <400000000>;
-
-	bus-width = <8>;
-	max-frequency = <200000000>;
-	cap-mmc-highspeed;
-	mmc-ddr-1_8v;
-	mmc-hs200-1_8v;
-	mmc-hs400-1_8v;
-	hs400-ds-delay = <0x12814>;
-	supports-cqe;
-	cap-mmc-hw-reset;
-	no-sd;
-	no-sdio;
-	non-removable;
-	vmmc-supply = <&mt6358_vemc_reg>;
-	vqmmc-supply = <&mt6358_vio18_reg>;
-
-	status = "okay";
+	status = "disabled";
 };
 
 &mmc1 {
-	assigned-clocks = <&apmixedsys CLK_APMIXED_MSDCPLL>,
-			  <&topckgen CLK_TOP_MSDC30_1_SEL>;
-	assigned-clock-rates = <400000000>;
-	assigned-clock-parents = <0>, <&topckgen CLK_TOP_MSDCPLL_D2>;
-
-	bus-width = <4>;
-	max-frequency = <200000000>;
-	cap-sd-highspeed;
-	sd-uhs-sdr12;
-	sd-uhs-sdr25;
-	sd-uhs-sdr50;
-	sd-uhs-sdr104;
-	sd-uhs-ddr50;
-	no-mmc;
-	no-sdio;
-	cd-gpios = <&pio 9 GPIO_ACTIVE_HIGH>;
-	vmmc-supply = <&mt6358_vmch_reg>;
-	vqmmc-supply = <&mt6358_vmc_reg>;
-
-	pinctrl-0 = <&mmc1_pins>;
-	pinctrl-1 = <&mmc1_pins>;
-	pinctrl-names = "default", "state_uhs";
-
-	status = "okay";
+	status = "disabled";
 };
 
 &pwrap {

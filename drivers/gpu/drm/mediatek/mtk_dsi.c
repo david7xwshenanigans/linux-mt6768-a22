@@ -8,6 +8,7 @@
 #include <linux/component.h>
 #include <linux/iopoll.h>
 #include <linux/irq.h>
+#include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/phy/phy.h>
@@ -223,6 +224,7 @@ struct mtk_dsi {
 	u32 data_rate;
 #ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
 	unsigned long hs_rate;
+	struct mutex cmd_lock;
 #endif
 
 	unsigned long mode_flags;
@@ -884,8 +886,12 @@ void mtk_dsi_cmd_trigger(struct device *dev)
 	u32 val;
 	int ret;
 
-	if (!dsi || !dsi->enabled || dsi->refcount <= 0)
+	if (!dsi)
 		return;
+
+	mutex_lock(&dsi->cmd_lock);
+	if (!dsi->enabled || dsi->refcount <= 0)
+		goto out_unlock;
 
 	ret = readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
 				 !(val & DSI_BUSY), 10, 50000);
@@ -894,11 +900,15 @@ void mtk_dsi_cmd_trigger(struct device *dev)
 			      "CMD mode DSI busy timeout, resetting engine\n");
 		mtk_dsi_stop(dsi);
 		mtk_dsi_reset_engine(dsi);
+		writel(DSI_WMEM_CONTI, dsi->regs + DSI_MEM_CONTI);
 	}
 
 	writel(DSI_CMDQ_MEM_START, dsi->regs + dsi->driver_data->reg_cmdq_off);
 	writel(1, dsi->regs + DSI_CMDQ_SIZE);
 	mtk_dsi_start(dsi);
+
+out_unlock:
+	mutex_unlock(&dsi->cmd_lock);
 }
 #endif
 
@@ -1245,6 +1255,14 @@ static ssize_t mtk_dsi_host_transfer(struct mipi_dsi_host *host,
 	u32 dsi_mode;
 	int ret, i;
 
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	mutex_lock(&dsi->cmd_lock);
+	if (dsi->refcount <= 0) {
+		mutex_unlock(&dsi->cmd_lock);
+		return -ENODEV;
+	}
+#endif
+
 	dsi_mode = readl(dsi->regs + DSI_MODE_CTRL);
 	if (dsi_mode & MODE) {
 		mtk_dsi_stop(dsi);
@@ -1252,6 +1270,14 @@ static ssize_t mtk_dsi_host_transfer(struct mipi_dsi_host *host,
 		if (ret)
 			goto restore_dsi_mode;
 	}
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	else {
+		mtk_dsi_wait_for_idle(dsi);
+		mtk_dsi_stop(dsi);
+		if (dsi->enabled && (msg->flags & MIPI_DSI_MSG_USE_LPM))
+			mtk_dsi_clk_hs_mode(dsi, 0);
+	}
+#endif
 
 	if (MTK_DSI_HOST_IS_READ(msg->type))
 		irq_flag |= LPRX_RD_RDY_INT_FLAG;
@@ -1300,6 +1326,14 @@ restore_dsi_mode:
 		mtk_dsi_set_mode(dsi);
 		mtk_dsi_start(dsi);
 	}
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	else {
+		mtk_dsi_stop(dsi);
+		if (dsi->enabled && (msg->flags & MIPI_DSI_MSG_USE_LPM))
+			mtk_dsi_clk_hs_mode(dsi, 1);
+	}
+	mutex_unlock(&dsi->cmd_lock);
+#endif
 
 	return ret < 0 ? ret : recv_cnt;
 }
@@ -1352,6 +1386,9 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 		return irq_num;
 
 	init_waitqueue_head(&dsi->irq_wait_queue);
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	mutex_init(&dsi->cmd_lock);
+#endif
 
 	platform_set_drvdata(pdev, dsi);
 

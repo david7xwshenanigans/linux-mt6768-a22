@@ -3203,6 +3203,31 @@ static int msdc_drv_probe(struct platform_device *pdev)
 		host->hsq_en = true;
 	}
 
+#ifdef CONFIG_WMK_PATCH_MTK_BOOTDEVICE
+	{
+		int alias_id = of_alias_get_id(pdev->dev.of_node, "mmc");
+		const char *target_name = NULL;
+
+		if (alias_id == 0)
+			target_name = "bootdevice";
+		else if (alias_id == 1)
+			target_name = "externdevice";
+
+		if (target_name && strcmp(dev_name(&pdev->dev), target_name)) {
+			const char *old_name = kstrdup_const(pdev->name, GFP_KERNEL);
+
+			if (old_name) {
+				pdev->name = old_name;
+				if (!device_rename(&pdev->dev, target_name))
+					dev_info(&pdev->dev, "renamed mmc%d platform device to %s\n",
+						 alias_id, target_name);
+				pdev->name = dev_name(&pdev->dev);
+				kfree_const(old_name);
+			}
+		}
+	}
+#endif
+
 	ret = devm_request_irq(&pdev->dev, host->irq, msdc_irq,
 			       IRQF_TRIGGER_NONE, pdev->name, host);
 	if (ret)

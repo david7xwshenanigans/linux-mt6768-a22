@@ -1018,6 +1018,16 @@ config MMC_MTK
 	  This is needed if support for any SD/SDIO/MMC devices is required.
 	  If unsure, say N.
 
+config WMK_PATCH_MTK_BOOTDEVICE
+	bool "Rename MediaTek mmc0/mmc1 devices to bootdevice/externdevice"
+	depends on MMC_MTK
+	default y
+	help
+	  Rename mmc0 to "bootdevice" and mmc1 to "externdevice" during probe
+	  so stock Android fstab entries referencing
+	  /dev/block/platform/bootdevice/by-name/* resolve without modifying
+	  the vendor ramdisk.
+
 config MMC_SDHCI_MICROCHIP_PIC32
 	tristate "Microchip PIC32MZDA SDHCI support"
 	depends on MMC_SDHCI && MMC_SDHCI_PLTFM && (PIC32MZDA || COMPILE_TEST)

@@ -126,4 +126,17 @@ config OF_OVERLAY_KUNIT_TEST
 config OF_NUMA
 	bool
 
+config WMK_PATCH_MTK_ZMC_RECLAIM
+	bool "Reclaim unused MediaTek zone_movable_cma reserved memory"
+	depends on OF_RESERVED_MEM
+	default n
+	help
+	  MediaTek S-Boot (LK) and vendor DTBOs populate a 1 GiB
+	  "mediatek,zone_movable_cma" reserved-memory node without the
+	  "reusable" property. Without downstream single_cma.c, mainline
+	  permanently pins that 1 GiB as non-reusable reserved memory.
+
+	  Enable this to skip/reclaim "mediatek,zone_movable_cma" regions
+	  so the full physical RAM is available to Linux.
+
 endif # OF

@@ -1120,6 +1120,15 @@ config DRM_PANEL_SAMSUNG_S6E3FA7
 	  Say Y here if you want to enable support for the Samsung S6E3FA7
 	  1920x2220 panel.
 
+config DRM_PANEL_SAMSUNG_S6E3FC3_A22
+	tristate "Samsung S6E3FC3 A22 720x1600 OLED panel driver"
+	depends on OF
+	depends on DRM_MIPI_DSI
+	depends on BACKLIGHT_CLASS_DEVICE
+	help
+	  Say Y here to enable support for the Samsung S6E3FC3 command-mode
+	  720x1600 AMOLED panel found on the Samsung Galaxy A22 (SM-A225F).
+
 config DRM_PANEL_SAMSUNG_S6D16D0
 	tristate "Samsung S6D16D0 DSI video mode panel"
 	depends on OF

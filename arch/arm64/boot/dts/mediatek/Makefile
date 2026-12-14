@@ -7,6 +7,7 @@ mt6768-xiaomi-merlin-nt36672a-ktd3137-dtbs := mt6768-xiaomi-merlin.dtb \
 	mt6768-xiaomi-merlin-ktd3137.dtbo
 dtb-$(CONFIG_ARCH_MEDIATEK) += mt6768-xiaomi-merlin-nt36672a-ktd3137.dtb
 dtb-$(CONFIG_ARCH_MEDIATEK) += mt6768-samsung-a22.dtb
+DTC_FLAGS_mt6768-samsung-a22 := -@
 dtb-$(CONFIG_ARCH_MEDIATEK) += mt6779-evb.dtb
 dtb-$(CONFIG_ARCH_MEDIATEK) += mt6795-evb.dtb
 dtb-$(CONFIG_ARCH_MEDIATEK) += mt6795-sony-xperia-m5.dtb

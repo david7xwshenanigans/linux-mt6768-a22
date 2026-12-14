@@ -26,7 +26,7 @@
 
 	chosen: chosen {
 		stdout-path = "serial0:921600n8";
-		bootargs = "console=tty0 console=ttyGS0 earlycon=ramlog keep_bootcon ignore_loglevel initcall_debug clk_ignore_unused pd_ignore_unused androidboot.hardware=mt6768 androidboot.selinux=permissive androidboot.force_normal_boot=1 androidboot.verifiedbootstate=orange firmware_class.path=/vendor/firmware";
+		bootargs = "console=tty0 console=ttyGS0 earlycon=ramlog keep_bootcon ignore_loglevel initcall_debug clk_ignore_unused pd_ignore_unused fbcon=font:TER16x32 androidboot.hardware=mt6768 androidboot.selinux=permissive androidboot.force_normal_boot=1 androidboot.verifiedbootstate=orange firmware_class.path=/vendor/firmware";
 		kaslr-seed = <0 0>;
 	};
 
@@ -193,6 +193,33 @@
 		regulator-name = "vsys";
 		regulator-always-on;
 		regulator-boot-on;
+	};
+
+	/*
+	 * Match the stock DTBO node names so ufdt_apply_overlay() merges cleanly
+	 * without GPIO -EBUSY conflict and regulator-boot-on keeps the OLED rails
+	 * powered during probe.
+	 */
+	reg_lcd_1p8: fixed_regulator_lcd_en_1p8_ldo {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd_en_1p8_ldo";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		gpio = <&pio 25 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		regulator-always-on;
+	};
+
+	reg_lcd_3p0: fixed_regulator_lcd_en_3p0_ldo {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd_en_3p0_ldo";
+		regulator-min-microvolt = <3000000>;
+		regulator-max-microvolt = <3000000>;
+		gpio = <&pio 153 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		regulator-always-on;
 	};
 
 	sound-card {
@@ -402,6 +429,36 @@
 &gpu {
 	status = "okay";
 	mali-supply = <&mt6358_vgpu_reg>;
+};
+
+&mipi_tx0 {
+	status = "okay";
+};
+
+&dsi0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-0 = <&dsi_te_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	panel@0 {
+		compatible = "samsung,s6e3fc3-a22";
+		reg = <0>;
+		vddi-supply = <&reg_lcd_1p8>;
+		vci-supply = <&reg_lcd_3p0>;
+		reset-gpios = <&pio 45 GPIO_ACTIVE_LOW>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&dsi_out>;
+			};
+		};
+	};
+};
+
+&dsi_out {
+	remote-endpoint = <&panel_in>;
 };
 
 &mfg_async {
@@ -716,6 +773,13 @@
 
 		pins-tx {
 			pinmux = <PINMUX_GPIO96__FUNC_UTXD0>;
+		};
+	};
+
+	dsi_te_pins: dsi-te-pins {
+		pins-te {
+			pinmux = <PINMUX_GPIO44__FUNC_DSI_TE>;
+			input-enable;
 		};
 	};
 

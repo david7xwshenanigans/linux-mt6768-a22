@@ -94,7 +94,7 @@ CONFIG_NUMA=y
 CONFIG_XEN=y
 CONFIG_COMPAT=y
 CONFIG_RANDOMIZE_BASE=y
-CONFIG_CMDLINE="console=tty0 console=ttyGS0 earlycon=ramlog keep_bootcon ignore_loglevel initcall_debug clk_ignore_unused pd_ignore_unused androidboot.hardware=mt6768 ramoops.mem_address=0x4d010000 ramoops.mem_size=0x40000 ramoops.console_size=0x18000 ramoops.pmsg_size=0x8000 androidboot.selinux=permissive androidboot.force_normal_boot=1 androidboot.verifiedbootstate=orange firmware_class.path=/vendor/firmware"
+CONFIG_CMDLINE="console=tty0 console=ttyGS0 earlycon=ramlog keep_bootcon ignore_loglevel initcall_debug clk_ignore_unused pd_ignore_unused fbcon=font:TER16x32 androidboot.hardware=mt6768 ramoops.mem_address=0x4d010000 ramoops.mem_size=0x40000 ramoops.console_size=0x18000 ramoops.pmsg_size=0x8000 androidboot.selinux=permissive androidboot.force_normal_boot=1 androidboot.verifiedbootstate=orange firmware_class.path=/vendor/firmware"
 CONFIG_CMDLINE_EXTEND=y
 # CONFIG_EFI is not set
 CONFIG_HIBERNATION=y
@@ -1082,6 +1082,7 @@ CONFIG_DRM_PANEL_RAYDIUM_RM67191=m
 CONFIG_DRM_PANEL_RAYDIUM_RM692E5=m
 CONFIG_DRM_PANEL_RENESAS_R63419=m
 CONFIG_DRM_PANEL_SAMSUNG_ATNA33XC20=m
+CONFIG_DRM_PANEL_SAMSUNG_S6E3FC3_A22=y
 CONFIG_DRM_PANEL_SITRONIX_ST7703=m
 CONFIG_DRM_PANEL_STARTEK_KD070FHFID015=m
 CONFIG_DRM_PANEL_EDP=m
@@ -1841,6 +1842,9 @@ CONFIG_CRYPTO_DEV_CCREE=m
 CONFIG_CRYPTO_DEV_SA2UL=m
 CONFIG_DMA_RESTRICTED_POOL=y
 CONFIG_CMA_SIZE_MBYTES=32
+CONFIG_FONTS=y
+CONFIG_FONT_8x8=y
+CONFIG_FONT_8x16=y
 CONFIG_PRINTK_TIME=y
 CONFIG_DEBUG_KERNEL=y
 CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT=y

@@ -19,6 +19,7 @@
 #include <linux/kernel.h>
 #include <linux/mm.h>
 #include <linux/proc_fs.h>
+#include <linux/seq_file.h>
 #include <linux/serial_core.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
@@ -314,20 +315,13 @@ static int __init ramlog_late_remap(void)
 }
 
 #ifdef CONFIG_PROC_FS
-static ssize_t ramlog_last_kmsg_read(struct file *file, char __user *buf,
-				     size_t len, loff_t *offset)
+static int ramlog_last_kmsg_show(struct seq_file *m, void *v)
 {
-	if (!last_kmsg_buf || !last_kmsg_len)
-		return 0;
+	if (last_kmsg_buf && last_kmsg_len)
+		seq_write(m, last_kmsg_buf, last_kmsg_len);
 
-	return simple_read_from_buffer(buf, len, offset,
-				       last_kmsg_buf, last_kmsg_len);
+	return 0;
 }
-
-static const struct proc_ops ramlog_last_kmsg_proc_ops = {
-	.proc_read = ramlog_last_kmsg_read,
-	.proc_lseek = default_llseek,
-};
 
 static int __init ramlog_last_kmsg_init(void)
 {
@@ -336,7 +330,7 @@ static int __init ramlog_last_kmsg_init(void)
 	if (!last_kmsg_buf || !last_kmsg_len)
 		return 0;
 
-	entry = proc_create("last_kmsg", 0444, NULL, &ramlog_last_kmsg_proc_ops);
+	entry = proc_create_single("last_kmsg", 0444, NULL, ramlog_last_kmsg_show);
 	if (entry)
 		proc_set_size(entry, last_kmsg_len);
 

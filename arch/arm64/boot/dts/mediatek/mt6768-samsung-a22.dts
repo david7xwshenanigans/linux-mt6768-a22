@@ -390,45 +390,78 @@
 	status = "okay";
 };
 
+/*
+ * Samsung A22 ATF returns SIP_SVC_E_NOT_SUPPORTED (-1) for mainline
+ * MTK_SIP_DVFSRC_VCOREFS_CONTROL (0x506), causing mtk-dvfsrc to fail probe
+ * and deadlock mmsys, power-domains, display, GPU, CCI, and cpufreq in
+ * EPROBE_DEFER. Disable DVFSRC and detach its consumer properties on A22.
+ */
+&dvfsrc {
+	status = "disabled";
+};
+
 &cci {
 	proc-supply = <&mt6358_vproc12_reg>;
+	/delete-property/ interconnects;
 };
 
 &cpu0 {
 	proc-supply = <&mt6358_vproc12_reg>;
+	/delete-property/ interconnects;
 };
 
 &cpu1 {
 	proc-supply = <&mt6358_vproc12_reg>;
+	/delete-property/ interconnects;
 };
 
 &cpu2 {
 	proc-supply = <&mt6358_vproc12_reg>;
+	/delete-property/ interconnects;
 };
 
 &cpu3 {
 	proc-supply = <&mt6358_vproc12_reg>;
+	/delete-property/ interconnects;
 };
 
 &cpu4 {
 	proc-supply = <&mt6358_vproc12_reg>;
+	/delete-property/ interconnects;
 };
 
 &cpu5 {
 	proc-supply = <&mt6358_vproc12_reg>;
+	/delete-property/ interconnects;
 };
 
 &cpu6 {
 	proc-supply = <&mt6358_vproc11_reg>;
+	/delete-property/ interconnects;
 };
 
 &cpu7 {
 	proc-supply = <&mt6358_vproc11_reg>;
+	/delete-property/ interconnects;
 };
 
 &gpu {
 	status = "okay";
 	mali-supply = <&mt6358_vgpu_reg>;
+	/delete-property/ interconnects;
+};
+
+&mmsys {
+	/delete-property/ operating-points-v2;
+	/delete-property/ vcore-supply;
+};
+
+&ovl0 {
+	/delete-property/ interconnects;
+};
+
+&ovl_2l0 {
+	/delete-property/ interconnects;
 };
 
 &mipi_tx0 {

@@ -1,0 +1,3 @@
+ccflags-y += -I$(abspath $(src))/../include
+
+obj-m += mtk_shim_ccci.o

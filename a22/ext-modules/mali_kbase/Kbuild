@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: GPL-2.0
+#
+# Out-of-tree Kbuild for MT6768 Mali-G52 (Bifrost, JM backend) mali_kbase.ko
+# Forward-ported from donor-6.6 mali_avalon/mali-r49p1 to Linux 7.4-rc6.
+#
+# NOTE: Mainline CONFIG_DRM_PANFROST=y is built into linux-mt6768 and matches
+# "arm,mali-bifrost". Unbind panfrost (or blacklist / pass initcall_blacklist
+# at boot) before loading mali_kbase.ko so both drivers do not claim 0x13040000.
+#
+
+src := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+
+CONFIG_MALI_MIDGARD := m
+CONFIG_MALI_REAL_HW := y
+CONFIG_MALI_PLATFORM_NAME := devicetree
+CONFIG_MALI_CSF_SUPPORT := n
+CONFIG_MALI_DEVFREQ := y
+CONFIG_MALI_MIDGARD_DVFS := y
+CONFIG_MALI_DEBUG := n
+CONFIG_MALI_KUTF := n
+CONFIG_MALI_ARBITER_SUPPORT := n
+CONFIG_MALI_NO_MALI := n
+CONFIG_MALI_CINSTR_GWT := n
+CONFIG_MALI_TRACE_POWER_GPU_WORK_PERIOD := n
+
+MALI_RELEASE_NAME ?= '"r49p1-03bet0"'
+MALI_UNIT_TEST := 0
+MALI_CUSTOMER_RELEASE := 1
+MALI_COVERAGE := 0
+MALI_USE_CSF := 0
+MALI_JIT_PRESSURE_LIMIT_BASE := 1
+MALI_KERNEL_TEST_API := 0
+MALI_INCREMENTAL_RENDERING_JM := 0
+MALI_PLATFORM_DIR := devicetree
+
+ccflags-y := \
+	-DMALI_CUSTOMER_RELEASE=$(MALI_CUSTOMER_RELEASE) \
+	-DMALI_USE_CSF=$(MALI_USE_CSF) \
+	-DMALI_KERNEL_TEST_API=$(MALI_KERNEL_TEST_API) \
+	-DMALI_UNIT_TEST=$(MALI_UNIT_TEST) \
+	-DMALI_COVERAGE=$(MALI_COVERAGE) \
+	-DMALI_RELEASE_NAME=$(MALI_RELEASE_NAME) \
+	-DMALI_JIT_PRESSURE_LIMIT_BASE=$(MALI_JIT_PRESSURE_LIMIT_BASE) \
+	-DMALI_INCREMENTAL_RENDERING_JM=$(MALI_INCREMENTAL_RENDERING_JM) \
+	-DMALI_PLATFORM_DIR=$(MALI_PLATFORM_DIR) \
+	-DMALI_KBASE_PLATFORM_PATH=$(src)/platform/$(MALI_PLATFORM_DIR) \
+	-DMALI_KBASE_BUILD \
+	-DCONFIG_MALI_MIDGARD \
+	-DCONFIG_MALI_REAL_HW \
+	-DCONFIG_MALI_DEVFREQ \
+	-DCONFIG_MALI_MIDGARD_DVFS \
+	-DCONFIG_MALI_PLATFORM_DEVICETREE \
+	-I$(src)/include \
+	-I$(src)/include/uapi \
+	-I$(src) \
+	-I$(src)/platform/$(MALI_PLATFORM_DIR)
+
+# Suppress benign vendor warnings while keeping real errors fatal.
+ccflags-y += \
+	-Wno-unused-function \
+	-Wno-unused-variable \
+	-Wno-missing-prototypes \
+	-Wno-missing-declarations
+
+subdir-ccflags-y += $(ccflags-y)
+
+obj-$(CONFIG_MALI_MIDGARD) += mali_kbase.o
+
+mali_kbase-y := \
+	mali_kbase_cache_policy.o \
+	mali_kbase_ccswe.o \
+	mali_kbase_mem.o \
+	mali_kbase_reg_track.o \
+	mali_kbase_mem_migrate.o \
+	mali_kbase_mem_pool_group.o \
+	mali_kbase_native_mgm.o \
+	mali_kbase_ctx_sched.o \
+	mali_kbase_gpuprops.o \
+	mali_kbase_pm.o \
+	mali_kbase_config.o \
+	mali_kbase_kinstr_prfcnt.o \
+	mali_kbase_softjobs.o \
+	mali_kbase_hw.o \
+	mali_kbase_debug.o \
+	mali_kbase_gpu_memory_debugfs.o \
+	mali_kbase_gator_api.o \
+	mali_kbase_mem_linux.o \
+	mali_kbase_core_linux.o \
+	mali_kbase_mem_profile_debugfs.o \
+	mali_kbase_disjoint_events.o \
+	mali_kbase_debug_mem_view.o \
+	mali_kbase_debug_mem_zones.o \
+	mali_kbase_debug_mem_allocs.o \
+	mali_kbase_smc.o \
+	mali_kbase_mem_pool.o \
+	mali_kbase_mem_pool_debugfs.o \
+	mali_kbase_debugfs_helper.o \
+	mali_kbase_as_fault_debugfs.o \
+	mali_kbase_regs_history_debugfs.o \
+	mali_kbase_dvfs_debugfs.o \
+	mali_power_gpu_frequency_trace.o \
+	mali_kbase_trace_gpu_mem.o \
+	mali_kbase_pbha.o
+
+mali_kbase-$(CONFIG_DEBUG_FS) += mali_kbase_pbha_debugfs.o
+
+mali_kbase-$(CONFIG_SYNC_FILE) += \
+	mali_kbase_fence_ops.o \
+	mali_kbase_sync_file.o \
+	mali_kbase_sync_common.o \
+	mali_kbase_fence.o
+
+# JM backend (MT6768 Mali-G52 is Bifrost Job Manager, not CSF).
+mali_kbase-y += \
+	mali_kbase_jm.o \
+	mali_kbase_dummy_job_wa.o \
+	mali_kbase_debug_job_fault.o \
+	mali_kbase_event.o \
+	mali_kbase_jd.o \
+	mali_kbase_jd_debugfs.o \
+	mali_kbase_js.o \
+	mali_kbase_js_ctx_attr.o \
+	mali_kbase_kinstr_jm.o
+
+INCLUDE_SUBDIR = \
+	$(src)/context/Kbuild \
+	$(src)/debug/Kbuild \
+	$(src)/device/Kbuild \
+	$(src)/backend/gpu/Kbuild \
+	$(src)/mmu/Kbuild \
+	$(src)/tl/Kbuild \
+	$(src)/hwcnt/Kbuild \
+	$(src)/gpu/Kbuild \
+	$(src)/hw_access/Kbuild \
+	$(src)/thirdparty/Kbuild \
+	$(src)/platform/$(MALI_PLATFORM_DIR)/Kbuild
+
+ifeq ($(CONFIG_DEVFREQ_THERMAL),y)
+INCLUDE_SUBDIR += $(src)/ipa/Kbuild
+endif
+
+include $(INCLUDE_SUBDIR)

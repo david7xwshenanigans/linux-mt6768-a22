@@ -14,12 +14,14 @@ ROOTFS="$ALPINE/rootfs"
 OUT="$ALPINE/ramdisk-shims.cpio.gz"
 STAGE_ONLY=0
 NO_BUILD=0
+WITH_EXT=0
 
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--out) OUT="$2"; shift 2 ;;
 	--stage-only) STAGE_ONLY=1; shift ;;
 	--no-build) NO_BUILD=1; shift ;;
+	--with-ext) WITH_EXT=1; shift ;;
 	*) echo "Unknown arg: $1" >&2; exit 2 ;;
 	esac
 done
@@ -52,11 +54,33 @@ for ko in "$A22/shims/"*/*.ko; do
 	cp -f "$ko" "$STAGE/lib/modules/a22-shims/"
 	KO_COUNT=$((KO_COUNT + 1))
 done
-echo "  installed $KO_COUNT .ko module(s)"
+echo "  installed $KO_COUNT shim .ko module(s)"
 
-echo "==> Installing static musl smoke tests..."
+EXT_COUNT=0
+if [ "$WITH_EXT" -eq 1 ]; then
+	echo "==> Installing stripped ext-modules .ko..."
+	mkdir -p "$STAGE/lib/modules/a22-ext"
+	STRIP="$(command -v llvm-strip || command -v aarch64-linux-gnu-strip || true)"
+	for ko in \
+		"$A22/ext-modules/connsys/connfem/connfem.ko" \
+		"$A22/ext-modules/connsys/common/wmt_drv.ko" \
+		"$A22/ext-modules/connsys/bt/bt_drv_connac1x.ko" \
+		"$A22/ext-modules/connsys/wlan/adaptor/wmt_chrdev_wifi.ko" \
+		"$A22/ext-modules/connsys/wlan/core/wlan_drv_gen4m.ko" \
+		"$A22/ext-modules/mali_kbase/mali_kbase.ko"; do
+		[ -f "$ko" ] || continue
+		dest="$STAGE/lib/modules/a22-ext/$(basename "$ko")"
+		cp -f "$ko" "$dest"
+		[ -n "$STRIP" ] && "$STRIP" --strip-debug "$dest"
+		EXT_COUNT=$((EXT_COUNT + 1))
+	done
+	echo "  installed $EXT_COUNT stripped ext .ko module(s)"
+fi
+
+echo "==> Installing static aarch64 smoke tests..."
 TEST_COUNT=0
-for t in "$A22/shims/"*/tests/test_*; do
+for t in "$A22/shims/"*/tests/test_* \
+	 $( [ "$WITH_EXT" -eq 1 ] && echo "$A22/ext-modules/connsys/"*/tests/test_* "$A22/ext-modules/mali_kbase/tests/test_"* ); do
 	[ -f "$t" ] && [ -x "$t" ] || continue
 	case "$t" in
 	*.c|*.h|*.o) continue ;;

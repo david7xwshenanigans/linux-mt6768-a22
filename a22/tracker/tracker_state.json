@@ -132,6 +132,70 @@
     "node:/dev/camera-pipemgr": {
       "state": "STUBBED",
       "note": "mtk_shim_isp.ko (Gate 1 PASS, offline pipemgr stub)"
+    },
+    "kconfig:CONFIG_F2FS_FS_ENCRYPTION": {
+      "state": "NATIVE",
+      "note": "satisfied in 7.4 by CONFIG_F2FS_FS=y + CONFIG_FS_ENCRYPTION=y + CONFIG_FS_ENCRYPTION_INLINE_CRYPT=y (symbol removed)"
+    },
+    "kconfig:CONFIG_DM_LINEAR": {
+      "state": "NATIVE",
+      "note": "built into CONFIG_BLK_DEV_DM=y / CONFIG_BLK_DEV_DM_BUILTIN=y in 7.4 (no separate symbol)"
+    },
+    "ko:vendor/lib/modules/connfem.ko": {
+      "state": "SHIMMED",
+      "note": "ext-modules/connsys/connfem/connfem.ko (donor-6.6->7.4, 59/59 syms, Gate 1 PASS)"
+    },
+    "ko:vendor/lib/modules/wmt_drv.ko": {
+      "state": "SHIMMED",
+      "note": "ext-modules/connsys/common/wmt_drv.ko (donor-6.6->7.4 + btif/conn_md, 215/215 syms, 144 exports, Gate 1 PASS)"
+    },
+    "ko:vendor/lib/modules/bt_drv_connac1x.ko": {
+      "state": "SHIMMED",
+      "note": "ext-modules/connsys/bt/bt_drv_connac1x.ko (donor-6.6->7.4, 90/90 syms, Gate 1 PASS)"
+    },
+    "ko:vendor/lib/modules/wmt_chrdev_wifi.ko": {
+      "state": "SHIMMED",
+      "note": "ext-modules/connsys/wlan/adaptor/wmt_chrdev_wifi.ko (donor-6.6->7.4, 27/27 syms, Gate 1 PASS)"
+    },
+    "ko:vendor/lib/modules/wlan_drv_gen4m.ko": {
+      "state": "SHIMMED",
+      "note": "ext-modules/connsys/wlan/core/wlan_drv_gen4m.ko (donor-6.6 gen4m_s1 AXI/6768->7.4, 287/287 syms, Gate 1 PASS)"
+    },
+    "landmine:GPU_PROPRIETARY_VS_MESA": {
+      "state": "SHIMMED",
+      "note": "ext-modules/mali_kbase/mali_kbase.ko (r49p1 JM donor-6.6->7.4, 327/327 syms, 25/26 0x80 ioctls, Gate 1 PASS; unbind panfrost)"
+    },
+    "node:/dev/mali0": {
+      "state": "SHIMMED",
+      "note": "ext-modules/mali_kbase/mali_kbase.ko (Gate 1 PASS; unbind panfrost)"
+    },
+    "node:/dev/stpwmt": {
+      "state": "SHIMMED",
+      "note": "ext-modules/connsys/common/wmt_drv.ko (Gate 1 PASS)"
+    },
+    "node:/dev/wmtdetect": {
+      "state": "SHIMMED",
+      "note": "ext-modules/connsys/common/wmt_drv.ko (Gate 1 PASS)"
+    },
+    "node:/dev/fw_log_wmt": {
+      "state": "SHIMMED",
+      "note": "ext-modules/connsys/common/wmt_drv.ko (Gate 1 PASS)"
+    },
+    "node:/dev/stpbt": {
+      "state": "SHIMMED",
+      "note": "ext-modules/connsys/bt/bt_drv_connac1x.ko (Gate 1 PASS)"
+    },
+    "node:/dev/fw_log_bt": {
+      "state": "SHIMMED",
+      "note": "ext-modules/connsys/bt/bt_drv_connac1x.ko (Gate 1 PASS)"
+    },
+    "node:/proc/driver/bt_dbg": {
+      "state": "SHIMMED",
+      "note": "ext-modules/connsys/bt/bt_drv_connac1x.ko (Gate 1 PASS)"
+    },
+    "node:/dev/wmtWifi": {
+      "state": "SHIMMED",
+      "note": "ext-modules/connsys/wlan/adaptor/wmt_chrdev_wifi.ko (Gate 1 PASS)"
     }
   },
   "rules": [

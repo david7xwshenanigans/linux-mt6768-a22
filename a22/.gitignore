@@ -18,7 +18,7 @@ harness/alpine-a22-rootfs
 harness/android_kabi_audit.py
 harness/slices/
 
-# Out-of-tree shim build outputs and compiled test binaries
+# Out-of-tree shim & ext-module build outputs and compiled test binaries
 shims/**/Module.symvers
 shims/**/modules.order
 shims/**/*.mod
@@ -31,3 +31,16 @@ shims/**/.*.cmd
 shims/*/tests/test_*
 !shims/*/tests/*.c
 !shims/*/tests/*.h
+ext-modules/**/Module.symvers
+ext-modules/**/modules.order
+ext-modules/**/*.mod
+ext-modules/**/*.mod.S
+ext-modules/**/*.mod.o
+ext-modules/**/*.ko
+ext-modules/**/*.o
+ext-modules/**/*.tmp
+ext-modules/**/.module-common.o
+ext-modules/**/.*.cmd
+ext-modules/**/tests/test_*
+!ext-modules/**/tests/*.c
+!ext-modules/**/tests/*.h

@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-2.0
+# Out-of-tree Kbuild for MT6768 CONNAC1x wmt_chrdev_wifi.ko on Linux 7.4
+
+WLAN_ROOT := $(abspath $(src)/..)
+COMMON_ROOT := $(abspath $(src)/../../common)
+
+ccflags-y += -I$(WLAN_ROOT)/compat
+ccflags-y += -I$(COMMON_ROOT)/common_main/include
+ccflags-y += -I$(COMMON_ROOT)/common_main/linux/include
+
+ccflags-y += -DCFG_ANDORID_CONNINFRA_SUPPORT=0
+ccflags-y += -DCFG_ANDORID_CONNINFRA_COREDUMP_SUPPORT=0
+ccflags-y += -DCFG_SUPPORT_CONNAC1X=1
+ccflags-y += -DWMT_IDC_SUPPORT=0
+ccflags-y += -DMTK_WCN_WMT_STP_EXP_SYMBOL_ABSTRACT
+ccflags-y += -DCREATE_NODE_DYNAMIC=1
+
+obj-m += wmt_chrdev_wifi.o
+wmt_chrdev_wifi-objs := wmt_cdev_wifi.o

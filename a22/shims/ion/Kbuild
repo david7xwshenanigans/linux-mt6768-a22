@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Out-of-tree ION ABI compatibility shim for SM-A225F (MT6768).
+#
+# NOTE: Disable the built-in CONFIG_WMK_PATCH_ION_SHIM option in the target
+# kernel config before loading mtk_shim_ion.ko at runtime, otherwise both
+# drivers attempt to register /dev/ion and misc_register() fails with -EBUSY.
+
+ccflags-y += -I$(abspath $(src))/../include
+
+obj-m += mtk_shim_ion.o

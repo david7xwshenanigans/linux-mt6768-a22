@@ -1,0 +1,11 @@
+# Add one line per shim as it is implemented. Each shim lives in its own dir.
+subdir-ccflags-y += -I$(abspath $(src))/include
+
+obj-m += core/
+obj-m += ashmem/
+obj-m += ion/
+obj-m += ged/
+obj-m += sec/
+# obj-m += disp/
+# obj-m += ccci/
+# obj-m += isp/

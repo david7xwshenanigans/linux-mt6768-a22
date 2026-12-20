@@ -1,0 +1,33 @@
+# Reference archives and external trees
+*.zip
+ref/
+
+# Generated audit / tracker outputs and local symlinks
+tracker/audit
+tracker/audit_v3/
+tracker/audit_nodes.txt
+tracker/full_audit.json
+tracker/progress.json
+tracker/progress.svg
+tracker/history.json
+tracker/PROGRESS.html
+tracker/history.html
+tracker/live_abi.txt
+tracker/live_traps.txt
+harness/alpine-a22-rootfs
+harness/android_kabi_audit.py
+harness/slices/
+
+# Out-of-tree shim build outputs and compiled test binaries
+shims/**/Module.symvers
+shims/**/modules.order
+shims/**/*.mod
+shims/**/*.mod.S
+shims/**/*.mod.o
+shims/**/*.ko
+shims/**/*.o
+shims/**/.module-common.o
+shims/**/.*.cmd
+shims/*/tests/test_*
+!shims/*/tests/*.c
+!shims/*/tests/*.h

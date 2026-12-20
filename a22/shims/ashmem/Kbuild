@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Note: Built-in CONFIG_WMK_PATCH_ASHMEM_SHIM must be disabled when loading
+# mtk_shim_ashmem.ko at runtime to avoid /dev/ashmem miscdevice collision.
+ccflags-y += -I$(abspath $(src))/../include
+obj-m += mtk_shim_ashmem.o

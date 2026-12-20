@@ -50,7 +50,7 @@ config WMK_PATCH_ION_SHIM
 	  userspace blobs (Gralloc, Camera, MediaTek display).
 config WMK_PATCH_MTK_DISP_SHIM
 	bool "MediaTek Display Manager Compatibility Shim (/dev/mtk_disp_mgr)"
-	default y
+	default n
 	help
 	  Provides /dev/mtk_disp_mgr compatibility interface for stock MediaTek
 	  HWComposer and display HAL services.

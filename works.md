@@ -38,23 +38,34 @@
 - Audio AFE (`mt6768-sound` + `mt6358-sound`): ALSA card0 (`Playback_1/2/3`) and mixer controls register without regcache warnings.
 - I2C buses responding: `i2c-0` (`0x11007000`, AW8896 @ `0x34` reads ID `0x0310`), `i2c-30` (`i2c-gpio`, S2MPB03 @ `0x56`), `i2c-31` (`i2c-gpio`, ISG5320A @ `0x2c`).
 
-## Broken / Not Yet Brought Up
+## Implemented (Pending Build & On-Device Test)
 
-### Hardware / Kernel Bugs
-- **I2C3 (`1100f000.i2c`, SM5714 bus):** All reads fail (`Error: Read failed`). Stock DTBO specifies `ch_offset_default = <0x100>` (`ch_offset_ccu = <0x200>`), indicating multi-channel AP register offset `+0x100` (`0x1100f100`), which `i2c-mt65xx.c` does not currently apply for `mt6768`.
-- **DVFSRC (`10012000.system-controller`):** Disabled in `mt6768-samsung-a22.dts`. Samsung A22 ATF returns `SIP_SVC_E_NOT_SUPPORTED` (`-1`) for `MTK_SIP_DVFSRC_VCOREFS_CONTROL` (`0x506`); downstream MT6768 uses legacy `helio-dvfsrc-v2` / SPM SMC `0x82000226` instead. Disabling `&dvfsrc` removes `vcore` MM DVFS and `emi_icc` bandwidth scaling (handled via `CONFIG_WMK_PATCH_OPP_OPTIONAL_ICC`).
-- **RTC year offset (`mt6358-rtc`):** Reports year `+60` (`2086` instead of `2026`). Stock Android writes `year - 1968` (`0x3a` = 58) into `RTC_TC_YEA` (`0x059e`); `rtc-mt6397.c` interprets raw value relative to 1900 (`1958 < start_secs 1968`) and wraps `+128` years.
-- **Display CMD-mode TE sync:** Currently free-runs via 30 Hz delayed work without `EXT_TE_EN` hardware TE synchronization (DSI `EXT_TE` GPIO44 is wired).
-- **PMIC/AUXADC occasional runtime warnings:** `mt6359-auxadc: Resetting stuck ADC!` and `mt-pmic-pwrap: unexpected interrupt int1=0x1000` seen during idle/IIO reads.
+### Hardware / Kernel Fixes
+- **I2C3 (`1100f000.i2c`, SM5714 bus):** Added `CONFIG_WMK_PATCH_I2C_MTK_MULTI_CH` in `i2c-mt65xx.c` parsing `ch_offset_default` / `mediatek,ch-offset` (`0x100` in `mt6768-samsung-a22.dts`), shifting `i2c->base = base_top + ch_offset`, and setting `I2C_FIFO_ADDR_CLR | I2C_FIFO_ADDR_CLR_MCH` (`0x5`) when `ch_offset != 0`.
+- **DVFSRC (`10012000.system-controller`):** Added `CONFIG_WMK_PATCH_MTK_DVFSRC_LEGACY` in `mtk-dvfsrc.c` (falls back to legacy SPM SMC `0x82000221`/`0x82000226` + MMIO when SMC `0x506` fails on `mediatek,mt6768-dvfsrc`) and fixed `mt6768_voltages[1]` (`0` -> `700000`) in `mtk-dvfsrc-regulator.c`. `&dvfsrc` remains disabled in DTS until opt-in verification.
+- **RTC year offset (`mt6358-rtc`):** Added `CONFIG_WMK_PATCH_MT6358_RTC_YEAR_OFFSET` in `rtc-mt6397.c` applying `+68`/`-68` (1968 base year) in `read_time`, `set_time`, `read_alarm`, `set_alarm` with `range_min=1968-01-01`, `range_max=2095-12-31`.
+- **Display CMD-mode TE sync:** Extended `CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE` (`mtk_dsi.c`, `mtk_crtc.c`, `mtk_crtc.h`) with `EXT_TE_EN` (`BIT(9)`) + `TE_RDY_INT_FLAG` (`BIT(2)`) sync, `cmd_te_sync` module param (default `true`), and automatic fallback to 33ms free-run trigger on TE timeout.
+- **PMIC/AUXADC warnings:** Added `CONFIG_WMK_PATCH_PWRAP_MT6768_FIX` in `mtk-pmic-wrap.c` (switches `pwrap_mt6768` from `mt8186_regs` to `mt8183_regs`, `.arb_en_all = 0x3fa65`, `.int_en_all = 0xfffffffe`, `.int1_en_all = 0xeef7ffff`, `PWRAP_CAP_WDT_SRC1`) and `CONFIG_WMK_PATCH_MT6358_AUXADC_FIX` in `mt6359-auxadc.c` (per-bit `regmap_set_bits`/`regmap_clear_bits` on `RQST0`/`RQST1`, re-arming `RQST0 BIT(7)` + `RQST1 BIT(6)` on MT6358 reset).
 
-### Unbound / Unconfigured Peripherals
-- **Battery / Charger / USB-PD / Flash LED (`i2c3`):** Silicon Mitus SM5714 (`0x49` MFD/charger `irq=GPIO7`, `0x71` fuel gauge, `0x33` USB-PD `irq=GPIO0`, flash LED `flash-en=GPIO151`, `torch-en=GPIO31`). Blocked on `i2c3` fix; mainline has `drivers/power/supply/sm5714-battery.c` (`siliconmitus,sm5714-fuel-gauge`) ready once `i2c3` works.
-- **Touchscreen (`i2c6`):** Dual-source STM FTS5CU56A (`0x49`, `GPIO28=0`) / Melfas MSS100 (`0x48`, `GPIO28=1`), `irq=GPIO10`, `tsp_io_ldo=GPIO4` (1.8V), `tsp_avdd_ldo=mt6358_vcama2` (3.0V). Rails currently power down at 31s with no touch driver bound.
-- **Speaker smart PA (`i2c0 @ 0x34`):** Awinic AW8896 (`reset-gpio=GPIO112`, responds on `i2c-0` with ID `0x0310`); no mainline ASoC codec driver bound yet, so bottom speaker output is unrouted.
-- **Vibrator:** `mt6358_vibr_reg` (`3.3V`) is present as a regulator; not yet wired to `regulator-haptic`.
-- **NFC (`i2c5 @ 0x2b`):** NXP PN547 / SN100U (`irq=GPIO3`, `ven=GPIO159`, `firm=GPIO158`, `clk_req=GPIO1`, `det=GPIO52`), unbound.
-- **Fingerprint:** Goodix GW36T1 (`pwr=GPIO77`, `reset=GPIO53`, `irq=GPIO18`), unbound.
-- **SAR grip sensors:** `isg5320a` (`i2c31 @ 0x2c`, `irq=GPIO17`, `ldo=GPIO43`) and `isg5320a_sub` (`i2c5 @ 0x28`), unbound.
-- **Cameras & Sub-PMIC:** `s2mpb03` (`i2c30 @ 0x56`, 7 LDOs) and camera sensors/AF/EEPROMs on `i2c1`/`i2c2`/`i2c8`, not brought up.
-- **Wi-Fi / Bluetooth / Modem:** MediaTek Connsys (`mt6631`) and MD1 cellular modem not brought up.
-- **Android stock userspace boot:** Kernel shims (`ashmem_shim`, `ion_shim`, `mtk_disp_shim`) are compiled in; stock Android userspace init/HAL bringup is not yet complete (currently tested with Alpine Linux + OpenRC initramfs).
+### Peripherals (All Gated by `CONFIG_WMK_PATCH_*`)
+- **Battery / Charger / USB-PD / Flash LED (`i2c3`):**
+  - `CONFIG_WMK_PATCH_MFD_SM5714` (`drivers/mfd/sm5714_a22.c`, `0x49`, matches `siliconmitus,sm5714mfd`/`siliconmitus,sm5714`, masks `INTMSK1..5`, registers `sm5714-charger` cell + populates OF children).
+  - `CONFIG_WMK_PATCH_CHARGER_SM5714` (`drivers/power/supply/sm5714_charger_a22.c`, exposes `power_supply` `"usb"`).
+  - `CONFIG_WMK_PATCH_SM5714_BATTERY_EXT` (`drivers/power/supply/sm5714-battery.c`, adds `TEMP`, `PRESENT`, `HEALTH`, `TECHNOLOGY`, `CAPACITY_LEVEL`, `CHARGE_FULL_DESIGN`, `CHARGE_COUNTER`); `sm5714_fg: fuel-gauge@71` added under `&i2c3`.
+  - `CONFIG_WMK_PATCH_LEDS_SM5714_FLED` (`drivers/leds/flash/leds-sm5714-a22.c`, `"white:flash"` `led_classdev_flash` + `/sys/class/camera/flash/rear_flash`).
+  - `CONFIG_WMK_PATCH_TYPEC_SM5714` (`drivers/usb/typec/sm5714_usbpd_a22.c`, `0x33`, `/sys/class/typec/port0`).
+- **Touchscreen (`i2c6`):** `CONFIG_WMK_PATCH_TOUCHSCREEN_SEC_A22` (`drivers/input/touchscreen/sec_ts_a22.c`) supporting dual-source STM FTS5CU56A (`0x49`, `GPIO28=0`) and Melfas MSS100 (`0x48`, `GPIO28=1`) SEC 16-byte protocol with `/sys/class/sec/tsp/{enabled,cmd}` and no FW reflash; `regulator-always-on` added to `&mt6358_vcama2_reg`.
+- **Speaker smart PA (`i2c0 @ 0x34`):** `CONFIG_WMK_PATCH_SND_SOC_AW8896` (`sound/soc/codecs/aw8896_a22.c`, optional `aw8896_reg.bin`/`aw8896_fw_e.bin` with DSP-bypass fallback, `"aw8896_speaker_switch"` kcontrol, `"aw8896-aif"` DAI) plus dynamic DAI lookup in `mt6768-mt6358.c` and DTS node `aw8896_amp@34`.
+- **Vibrator:** Root `regulator-haptic` node (`mt6358_vibr_reg` 3.3V) and `CONFIG_WMK_PATCH_VIB_ANDROID_COMPAT` (`drivers/misc/a22_vib_compat.c`, `/sys/class/timed_output/vibrator/{enable,motor_type}` and `/sys/class/vibrator_compat/vibrator/{activate,duration,state,intensity,motor_type}`).
+- **NFC (`i2c5 @ 0x2b`):** `CONFIG_WMK_PATCH_NFC_PN547` (`drivers/nfc/pn547_a22.c`, `/dev/pn547`, `PN547_SET_PWR`, `/sys/class/nfc_sec/nfc/{pvdd,nfc_support}`).
+- **Fingerprint:** `CONFIG_WMK_PATCH_FINGERPRINT_GW36T1` (`drivers/misc/goodix_fp_a22.c`, `/dev/goodix_fp`, `GF_IOC_*`, netlink route `25`, `/sys/class/fingerprint/fingerprint/{adm,name,vendor,type_check}`).
+- **SAR grip sensors:** `CONFIG_WMK_PATCH_SENSORS_ISG5320A` (`drivers/misc/isg5320a_a22.c`, `isg5320a` @ `0x2c` and `isg5320a_sub` @ `0x28`, DT `set_reg` byte-pair table, EV_REL input, `/sys/class/sensors/grip_sensor{,_sub}`).
+- **Sub-PMIC (`i2c30 @ 0x56`):** `CONFIG_WMK_PATCH_REGULATOR_S2MPB03` (`drivers/regulator/s2mpb03.c`, 7 LDOs `0x03..0x09`).
+- **Connsys / Modem readiness:** `CONFIG_WMK_PATCH_MT6768_CONN_MD` (`drivers/misc/mt6768_conn_md.c`, read-only `/sys/kernel/ccci/{boot,modem_info,md1_postfix,smc_status}`) plus opt-in disabled DT snippet `arch/arm64/boot/dts/mediatek/mt6768-samsung-a22-conn-md.dtsi`.
+- **Android fstab/crypto config:** `CONFIG_FS_ENCRYPTION_INLINE_CRYPT=y` enabled in `a22_mainline_defconfig`.
+- **Test suite:** `/home/zears/android/kernel/alpine-a22-rootfs/a22-test-all.sh` (18 subsystem checks, `A22_TEST_ACTIVE=1` gates torch/audio/vib pulses).
+
+## Still Broken / Out-of-Scope
+- **Camera sensors / AF / EEPROMs (`i2c1`/`i2c2`/`i2c8`):** Sub-PMIC `s2mpb03` driver added; sensor/ISP/CSI-2 pipeline not yet brought up.
+- **Wi-Fi / Bluetooth / FM / GPS / MD1 Modem data path:** Only `/sys/kernel/ccci` metadata plumbing and disabled DT snippet exist; full functionality requires proprietary MTK 4.14 stacks (`wmt_drv`, `wlan_drv_gen4m`, `bt_drv_connac1x`, `eccci`) and vendor firmware blobs.
+- **Android stock userspace boot:** Kernel shims and HAL-compatible sysfs/device nodes are present (`vibrator_compat` avoids colliding with `leds_class`; `nfc_sec/nfc/*` is nested under the `nfc` device); stock Android init/HAL bringup is not yet tested end-to-end (currently tested with Alpine Linux + OpenRC initramfs).

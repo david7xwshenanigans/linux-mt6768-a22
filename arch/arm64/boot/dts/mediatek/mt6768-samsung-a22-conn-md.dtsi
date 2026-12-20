@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-2.0+
+/*
+ * Optional pluggable Connsys (MT6631) and MD1 modem DT nodes for
+ * Samsung Galaxy A22 (SM-A225F / MT6768).
+ *
+ * Kept opt-in until the full out-of-tree wmt_drv / wlan_drv_gen4m /
+ * bt_drv_connac1x / eccci modules are ported and enabled.
+ */
+
+/ {
+	reserved-memory {
+		consys_mem: consys-reserve-memory {
+			compatible = "mediatek,consys-reserve-memory";
+			no-map;
+			size = <0 0x440000>;
+			alignment = <0 0x1000000>;
+			alloc-ranges = <0 0x40000000 0 0x80000000>;
+		};
+
+		wifi_mem: wifi-reserve-memory {
+			compatible = "shared-dma-pool";
+			no-map;
+			size = <0 0x300000>;
+			alignment = <0 0x1000000>;
+			alloc-ranges = <0 0x40000000 0 0x80000000>;
+		};
+	};
+
+	a22_btif: btif@1100c000 {
+		compatible = "mediatek,btif";
+		reg = <0 0x1100c000 0 0x1000>,
+		      <0 0x11000b80 0 0x80>,
+		      <0 0x11000c00 0 0x80>;
+		interrupts = <GIC_SPI 133 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_SPI 115 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_SPI 141 IRQ_TYPE_LEVEL_LOW>;
+		status = "disabled";
+	};
+
+	a22_wifi: wifi@18000000 {
+		compatible = "mediatek,wifi";
+		reg = <0 0x18000000 0 0x100000>;
+		interrupts = <GIC_SPI 285 IRQ_TYPE_LEVEL_LOW>;
+		memory-region = <&wifi_mem>;
+		power-domains = <&spm MT6768_POWER_DOMAIN_CONN>;
+		status = "disabled";
+	};
+
+	a22_mdcldma: mdcldma@10014000 {
+		compatible = "mediatek,mdcldma";
+		reg = <0 0x10014000 0 0x1000>,
+		      <0 0x1021b000 0 0x1000>,
+		      <0 0x10209000 0 0x1000>,
+		      <0 0x1020a000 0 0x1000>;
+		interrupts = <GIC_SPI 180 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_SPI 164 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_SPI 165 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_SPI 75 IRQ_TYPE_LEVEL_LOW>;
+		mediatek,md_id = <0>;
+		mediatek,cldma_capability = <6>;
+		power-domains = <&spm MT6768_POWER_DOMAIN_MD1>;
+		status = "disabled";
+	};
+};

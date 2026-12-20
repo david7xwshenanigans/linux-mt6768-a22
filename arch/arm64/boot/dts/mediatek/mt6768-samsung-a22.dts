@@ -226,7 +226,20 @@
 		compatible = "mediatek,mt6768-sound";
 		mediatek,platform = <&afe>;
 		mediatek,audio-codec = <&mt6358codec>;
+		mediatek,speaker-codec = <&aw8896_amp>;
 		status = "okay";
+	};
+
+	vibrator {
+		compatible = "regulator-haptic";
+		haptic-supply = <&mt6358_vibr_reg>;
+		min-microvolt = <3300000>;
+		max-microvolt = <3300000>;
+	};
+
+	vibrator-compat {
+		compatible = "a22,vibrator-compat";
+		vdd-supply = <&mt6358_vibr_reg>;
 	};
 
 	/*
@@ -499,13 +512,28 @@
 	pinctrl-names = "default";
 	clock-frequency = <400000>;
 	status = "okay";
+
+	aw8896_amp: aw8896_amp@34 {
+		compatible = "awinic,aw8896", "mediatek,speaker_amp";
+		reg = <0x34>;
+		reset-gpios = <&pio 112 GPIO_ACTIVE_HIGH>;
+		#sound-dai-cells = <0>;
+		status = "okay";
+	};
 };
 
 &i2c3 {
 	pinctrl-0 = <&i2c3_pins>;
 	pinctrl-names = "default";
 	clock-frequency = <400000>;
+	ch_offset_default = <0x100>;
 	status = "okay";
+
+	sm5714_fg: fuel-gauge@71 {
+		compatible = "siliconmitus,sm5714-fuel-gauge";
+		reg = <0x71>;
+		status = "okay";
+	};
 };
 
 &i2c5 {
@@ -577,6 +605,7 @@
 	regulator-min-microvolt = <3000000>;
 	regulator-max-microvolt = <3000000>;
 	regulator-boot-on;
+	regulator-always-on;
 };
 
 &mt6358_vibr_reg {

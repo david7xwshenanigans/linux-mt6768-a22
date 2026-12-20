@@ -1437,4 +1437,11 @@ config TOUCHSCREEN_HIMAX_HX83112B
 	  To compile this driver as a module, choose M here: the
 	  module will be called himax_hx83112b.
 
+config WMK_PATCH_TOUCHSCREEN_SEC_A22
+	tristate "Samsung Galaxy A22 dual-source SEC touchscreen"
+	depends on I2C
+	help
+	  Support for Samsung Galaxy A22 STM FTS5CU56A (0x49) and Melfas
+	  MSS100 (0x48) touchscreens using the SEC 16-byte event protocol.
+
 endif

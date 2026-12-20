@@ -2640,5 +2640,14 @@ config MFD_ZTE_ZX297520V3_CRM
 	  will also need to enable CLK_ZTE_ZX297520V3 and RESET_ZTE_ZX297520V3
 	  to build the actual clock and reset child drivers.
 
+config WMK_PATCH_MFD_SM5714
+	tristate "Silicon Mitus SM5714 MFD core driver (Galaxy A22)"
+	depends on I2C
+	select MFD_CORE
+	select REGMAP_I2C
+	help
+	  Support for the Silicon Mitus SM5714 companion PMIC at I2C 0x49
+	  used on Samsung Galaxy A22 for charging and flash/torch LED.
+
 endmenu
 endif

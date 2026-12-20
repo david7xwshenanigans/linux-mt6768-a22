@@ -986,6 +986,7 @@ config SND_SOC_CS35L56_SHARED_TEST
 	  please refer to the KUnit documentation in
 	  Documentation/dev-tools/kunit/.
 	  If in doubt, say "N".
+
 endmenu
 
 config SND_SOC_CS40L50
@@ -3084,5 +3085,14 @@ config SND_SOC_LPASS_TX_MACRO
 	select REGMAP_MMIO
 	select SND_SOC_LPASS_MACRO_COMMON
 	tristate "Qualcomm TX Macro in LPASS(Low Power Audio SubSystem)"
+
+config WMK_PATCH_SND_SOC_AW8896
+	tristate "Awinic AW8896 Smart Speaker PA (Galaxy A22)"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Support for the Awinic AW8896 I2S smart speaker amplifier at I2C 0x34.
+	  Loads optional aw8896_reg.bin / aw8896_fw_e.bin with DSP bypass
+	  fallback and exposes aw8896_speaker_switch for stock Android HALs.
 
 endmenu

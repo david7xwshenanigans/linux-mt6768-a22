@@ -362,6 +362,31 @@ static int mt6768_mt6358_dev_probe(struct platform_device *pdev)
 	card->num_dapm_routes = ARRAY_SIZE(mt6768_mt6358_dapm_routes) -
 				(speaker_node ? 0 : 1);
 
+	if (speaker_node) {
+		const char *dai_name = NULL;
+		struct of_phandle_args args = {};
+
+		if (!of_parse_phandle_with_args(pdev->dev.of_node,
+						"mediatek,speaker-codec",
+						"#sound-dai-cells", 0, &args)) {
+			if (snd_soc_get_dai_name(&args, &dai_name) != 0)
+				dai_name = NULL;
+			of_node_put(args.np);
+		}
+		if (!dai_name &&
+		    (of_device_is_compatible(speaker_node, "awinic,aw8896") ||
+		     of_device_is_compatible(speaker_node, "mediatek,speaker_amp")))
+			dai_name = "aw8896-aif";
+
+		if (dai_name) {
+			for_each_card_prelinks(card, i, dai_link) {
+				if (strcmp(dai_link->name, "I2S3") == 0 ||
+				    strcmp(dai_link->name, "I2S0") == 0)
+					dai_link->codecs->dai_name = dai_name;
+			}
+		}
+	}
+
 	for_each_card_prelinks(card, i, dai_link) {
 		if (!dai_link->platforms->name)
 			dai_link->platforms->of_node = platform_node;

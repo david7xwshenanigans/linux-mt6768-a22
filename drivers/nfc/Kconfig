@@ -70,4 +70,11 @@ source "drivers/nfc/st-nci/Kconfig"
 source "drivers/nfc/nxp-nci/Kconfig"
 source "drivers/nfc/s3fwrn5/Kconfig"
 source "drivers/nfc/st95hf/Kconfig"
+config WMK_PATCH_NFC_PN547
+	tristate "NXP PN547/SN100U NFC chardev driver (Galaxy A22)"
+	depends on I2C
+	help
+	  Expose /dev/pn547 with PN547_SET_PWR ioctl and Samsung nfc_sec
+	  sysfs entries for stock Android NFC HAL compatibility.
+
 endmenu

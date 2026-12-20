@@ -153,6 +153,14 @@ config TYPEC_CIX_PD
 	  If you choose to build this driver as a dynamically linked module, the
 	  module will be called cix_pd.ko.
 
+config WMK_PATCH_TYPEC_SM5714
+	tristate "Silicon Mitus SM5714 USB Type-C/PD driver (Galaxy A22)"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Support for the SM5714 USB Type-C/PD controller at I2C 0x33,
+	  exposing /sys/class/typec/port0.
+
 source "drivers/usb/typec/mux/Kconfig"
 
 source "drivers/usb/typec/altmodes/Kconfig"

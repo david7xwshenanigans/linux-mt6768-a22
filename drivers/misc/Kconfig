@@ -613,4 +613,33 @@ config WMK_PATCH_HARD_RESET_HOOK
 	  Pairs with MT6358 PMIC LP_TWOKEY silicon reset (8s) for dead-CPU
 	  recovery.
 
+config WMK_PATCH_VIB_ANDROID_COMPAT
+	tristate "Samsung Galaxy A22 Android vibrator sysfs bridge"
+	depends on REGULATOR && HIGH_RES_TIMERS
+	help
+	  Expose timed_output/vibrator and vibrator_compat sysfs controls
+	  backed by mt6358_vibr_reg (COINDC 3.3V) alongside regulator-haptic.
+
+config WMK_PATCH_FINGERPRINT_GW36T1
+	tristate "Goodix GW36T1 secure fingerprint driver (Galaxy A22)"
+	depends on NET
+	help
+	  Platform driver exposing /dev/goodix_fp ioctls, netlink route 25,
+	  and /sys/class/fingerprint/fingerprint sysfs for stock Android TEE.
+
+config WMK_PATCH_SENSORS_ISG5320A
+	tristate "Imagis ISG5320A SAR grip sensor driver (Galaxy A22)"
+	depends on I2C && INPUT
+	select REGMAP_I2C
+	help
+	  Support for main (0x2c) and sub (0x28) ISG5320A SAR grip sensors
+	  with Linux EV_REL input and /sys/class/sensors/grip_sensor* sysfs.
+
+config WMK_PATCH_MT6768_CONN_MD
+	tristate "MT6768 Connsys/MD1 readiness and CCCI sysfs plumbing"
+	depends on ARCH_MEDIATEK
+	help
+	  Expose read-only /sys/kernel/ccci metadata derived from LK's
+	  preloaded md1img DT properties for diagnostics and Android tooling.
+
 endmenu

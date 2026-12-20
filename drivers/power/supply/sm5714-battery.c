@@ -23,6 +23,10 @@
 #define SM5714_FG_SRAM_SOC		0x00
 #define SM5714_FG_SRAM_VBAT		0x03
 #define SM5714_FG_SRAM_CURRENT		0x05
+#ifdef CONFIG_WMK_PATCH_SM5714_BATTERY_EXT
+#define SM5714_FG_SRAM_TEMP		0x07
+#define SM5714_FG_DEFAULT_FULL_UAH	5000000
+#endif
 #define SM5714_FG_SRAM_VBAT_AVG		0x08
 #define SM5714_FG_SRAM_CURRENT_AVG	0x09
 
@@ -135,7 +139,55 @@ static const enum power_supply_property sm5714_fg_props[] = {
 	POWER_SUPPLY_PROP_VOLTAGE_AVG,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 	POWER_SUPPLY_PROP_CURRENT_AVG,
+#ifdef CONFIG_WMK_PATCH_SM5714_BATTERY_EXT
+	POWER_SUPPLY_PROP_TEMP,
+	POWER_SUPPLY_PROP_PRESENT,
+	POWER_SUPPLY_PROP_HEALTH,
+	POWER_SUPPLY_PROP_TECHNOLOGY,
+	POWER_SUPPLY_PROP_CAPACITY_LEVEL,
+	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
+	POWER_SUPPLY_PROP_CHARGE_COUNTER,
+#endif
 };
+
+#ifdef CONFIG_WMK_PATCH_SM5714_BATTERY_EXT
+static int sm5714_fg_get_temp(struct sm5714_fg *fg, int *val)
+{
+	int ret;
+
+	ret = sm5714_fg_read_sram(fg, SM5714_FG_SRAM_TEMP);
+	if (ret < 0)
+		return ret;
+
+	*val = (((ret & 0x7fff) * 10 * 2989) >> 19);
+	if (ret & BIT(15))
+		*val = -*val;
+
+	return 0;
+}
+
+static int sm5714_fg_get_cap_level(struct sm5714_fg *fg, int *val)
+{
+	int cap, ret;
+
+	ret = sm5714_fg_get_capacity(fg, &cap);
+	if (ret)
+		return ret;
+
+	if (cap >= 99)
+		*val = POWER_SUPPLY_CAPACITY_LEVEL_FULL;
+	else if (cap >= 70)
+		*val = POWER_SUPPLY_CAPACITY_LEVEL_HIGH;
+	else if (cap >= 20)
+		*val = POWER_SUPPLY_CAPACITY_LEVEL_NORMAL;
+	else if (cap >= 5)
+		*val = POWER_SUPPLY_CAPACITY_LEVEL_LOW;
+	else
+		*val = POWER_SUPPLY_CAPACITY_LEVEL_CRITICAL;
+
+	return 0;
+}
+#endif
 
 static int sm5714_fg_get_property(struct power_supply *psy,
 				  enum power_supply_property psp,
@@ -156,6 +208,33 @@ static int sm5714_fg_get_property(struct power_supply *psy,
 		return sm5714_fg_get_current(fg, SM5714_FG_SRAM_CURRENT, &val->intval);
 	case POWER_SUPPLY_PROP_CURRENT_AVG:
 		return sm5714_fg_get_current(fg, SM5714_FG_SRAM_CURRENT_AVG, &val->intval);
+#ifdef CONFIG_WMK_PATCH_SM5714_BATTERY_EXT
+	case POWER_SUPPLY_PROP_TEMP:
+		return sm5714_fg_get_temp(fg, &val->intval);
+	case POWER_SUPPLY_PROP_PRESENT:
+		val->intval = 1;
+		return 0;
+	case POWER_SUPPLY_PROP_HEALTH:
+		val->intval = POWER_SUPPLY_HEALTH_GOOD;
+		return 0;
+	case POWER_SUPPLY_PROP_TECHNOLOGY:
+		val->intval = POWER_SUPPLY_TECHNOLOGY_LION;
+		return 0;
+	case POWER_SUPPLY_PROP_CAPACITY_LEVEL:
+		return sm5714_fg_get_cap_level(fg, &val->intval);
+	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
+		val->intval = SM5714_FG_DEFAULT_FULL_UAH;
+		return 0;
+	case POWER_SUPPLY_PROP_CHARGE_COUNTER: {
+		int cap, ret;
+
+		ret = sm5714_fg_get_capacity(fg, &cap);
+		if (ret)
+			return ret;
+		val->intval = (SM5714_FG_DEFAULT_FULL_UAH / 100) * cap;
+		return 0;
+	}
+#endif
 	default:
 		return -EINVAL;
 	}

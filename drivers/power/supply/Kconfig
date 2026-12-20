@@ -274,6 +274,15 @@ config BATTERY_SM5714
 
 	  This driver, if built as a module, will be called sm5714-battery.
 
+config WMK_PATCH_SM5714_BATTERY_EXT
+	bool "Expose extra Android healthd properties in sm5714-battery"
+	depends on BATTERY_SM5714
+	default n
+	help
+	  Extend sm5714-battery with TEMP (SRAM 0x07), PRESENT, HEALTH,
+	  TECHNOLOGY, CAPACITY_LEVEL, CHARGE_FULL_DESIGN, and
+	  CHARGE_COUNTER for Android healthd and desktop power tools.
+
 config BATTERY_COLLIE
 	tristate "Sharp SL-5500 (collie) battery"
 	depends on SA1100_COLLIE && MCP_UCB1200
@@ -1294,5 +1303,12 @@ config BATTERY_GL_E750_MCU
 
 	  To compile this driver as a module, choose M here: the module
 	  will be called gl-e750-mcu.
+
+config WMK_PATCH_CHARGER_SM5714
+	tristate "Silicon Mitus SM5714 charger driver (Galaxy A22)"
+	depends on WMK_PATCH_MFD_SM5714
+	help
+	  Expose standard USB charger power_supply properties (ONLINE, STATUS,
+	  HEALTH, PRESENT, current/voltage limits) from the SM5714 MFD.
 
 endif # POWER_SUPPLY

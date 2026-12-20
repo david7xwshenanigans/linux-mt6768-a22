@@ -167,4 +167,11 @@ config LEDS_TPS6131X
 
 	  This driver can be built as a module, it will be called "leds-tps6131x".
 
+config WMK_PATCH_LEDS_SM5714_FLED
+	tristate "Silicon Mitus SM5714 Flash/Torch LED driver (Galaxy A22)"
+	depends on WMK_PATCH_MFD_SM5714 && LEDS_CLASS_FLASH
+	help
+	  Support for the SM5714 rear camera flash/torch LED via standard
+	  led_classdev_flash and /sys/class/camera/flash/rear_flash.
+
 endif # LEDS_CLASS_FLASH

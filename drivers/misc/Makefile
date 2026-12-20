@@ -73,3 +73,7 @@ obj-$(CONFIG_MISC_RP1)		+= rp1/
 obj-$(CONFIG_INTEL_SSEI)	+= issei/
 obj-$(CONFIG_TC9564_PCI)	+= tc9564-pci.o
 obj-$(CONFIG_WMK_PATCH_HARD_RESET_HOOK) += a22_hard_reset.o
+obj-$(CONFIG_WMK_PATCH_VIB_ANDROID_COMPAT) += a22_vib_compat.o
+obj-$(CONFIG_WMK_PATCH_FINGERPRINT_GW36T1) += goodix_fp_a22.o
+obj-$(CONFIG_WMK_PATCH_SENSORS_ISG5320A) += isg5320a_a22.o
+obj-$(CONFIG_WMK_PATCH_MT6768_CONN_MD) += mt6768_conn_md.o

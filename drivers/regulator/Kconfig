@@ -1937,4 +1937,11 @@ config REGULATOR_QCOM_LCDB
 	  PMICs such as PMI632, PM6150L and PM8150L. It provides the positive
 	  (LDO) and negative (NCP) bias rails for LCD panels.
 
+config WMK_PATCH_REGULATOR_S2MPB03
+	tristate "Samsung S2MPB03 camera sub-PMIC regulator (Galaxy A22)"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Support for the Samsung S2MPB03 7-LDO camera sub-PMIC at I2C 0x56.
+
 endif

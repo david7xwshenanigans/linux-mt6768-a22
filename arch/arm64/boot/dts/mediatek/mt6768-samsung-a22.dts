@@ -334,7 +334,6 @@
 		aud_gpio_i2s2_off: aud-i2s2-off-stub { status = "disabled"; };
 		aud_gpio_i2s2_on: aud-i2s2-on-stub { status = "disabled"; };
 		camera_af_hw_node: camera-af-stub { status = "disabled"; };
-		consys: consys-stub { status = "disabled"; };
 		dsi_te: dsi-te-stub { status = "disabled"; };
 		gpio: gpio-stub { status = "disabled"; };
 		gpio_usage_mapping: gpio-usage-stub { status = "disabled"; };
@@ -914,3 +913,5 @@
 		};
 	};
 };
+
+#include "mt6768-samsung-a22-conn-md.dtsi"

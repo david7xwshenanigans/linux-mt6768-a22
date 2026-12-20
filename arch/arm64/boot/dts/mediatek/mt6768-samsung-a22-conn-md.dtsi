@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
- * Optional pluggable Connsys (MT6631) and MD1 modem DT nodes for
+ * Connsys (MT6631 / CONNAC1x) and MD1 modem DT nodes for
  * Samsung Galaxy A22 (SM-A225F / MT6768).
  *
- * Kept opt-in until the full out-of-tree wmt_drv / wlan_drv_gen4m /
- * bt_drv_connac1x / eccci modules are ported and enabled.
+ * consys, btif, and wifi are enabled for the out-of-tree wmt_drv.ko,
+ * bt_drv_connac1x.ko, wmt_chrdev_wifi.ko, and wlan_drv_gen4m.ko modules.
+ * mdcldma remains disabled until full eccci is ported.
  */
+
+#include <dt-bindings/clock/mediatek,mt6768-infracfg-ao.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/power/mediatek,mt6768-power-controller.h>
 
 / {
 	reserved-memory {
@@ -34,7 +39,34 @@
 		interrupts = <GIC_SPI 133 IRQ_TYPE_LEVEL_LOW>,
 			     <GIC_SPI 115 IRQ_TYPE_LEVEL_LOW>,
 			     <GIC_SPI 141 IRQ_TYPE_LEVEL_LOW>;
-		status = "disabled";
+		clocks = <&infracfg_ao CLK_INFRA_BTIF>,
+			 <&infracfg_ao CLK_INFRA_AP_DMA>;
+		clock-names = "btifc", "apdmac";
+		status = "okay";
+	};
+
+	consys: consys@18002000 {
+		compatible = "mediatek,mt6768-consys";
+		reg = <0 0x18002000 0 0x1000>,
+		      <0 0x10007000 0 0x0100>,
+		      <0 0x10001000 0 0x1000>,
+		      <0 0x10006000 0 0x1000>,
+		      <0 0x18007000 0 0x1000>,
+		      <0 0x180b1000 0 0x1000>,
+		      <0 0x180a3000 0 0x1000>,
+		      <0 0x180a5000 0 0x800>,
+		      <0 0x180c1000 0 0x1000>,
+		      <0 0x18004000 0 0x1000>;
+		interrupts = <GIC_SPI 284 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_SPI 78 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_SPI 287 IRQ_TYPE_EDGE_RISING>;
+		power-domains = <&spm MT6768_POWER_DOMAIN_CONN>;
+		vcn18-supply = <&mt6358_vcn18_reg>;
+		vcn28-supply = <&mt6358_vcn28_reg>;
+		vcn33-supply = <&mt6358_vcn33_reg>;
+		wifi_ant_swap_gpio = <&pio 108 0>;
+		memory-region = <&consys_mem>;
+		status = "okay";
 	};
 
 	a22_wifi: wifi@18000000 {
@@ -43,7 +75,7 @@
 		interrupts = <GIC_SPI 285 IRQ_TYPE_LEVEL_LOW>;
 		memory-region = <&wifi_mem>;
 		power-domains = <&spm MT6768_POWER_DOMAIN_CONN>;
-		status = "disabled";
+		status = "okay";
 	};
 
 	a22_mdcldma: mdcldma@10014000 {
@@ -52,12 +84,26 @@
 		      <0 0x1021b000 0 0x1000>,
 		      <0 0x10209000 0 0x1000>,
 		      <0 0x1020a000 0 0x1000>;
-		interrupts = <GIC_SPI 180 IRQ_TYPE_LEVEL_LOW>,
+		interrupts = <GIC_SPI 180 IRQ_TYPE_LEVEL_HIGH>,
 			     <GIC_SPI 164 IRQ_TYPE_LEVEL_LOW>,
 			     <GIC_SPI 165 IRQ_TYPE_LEVEL_LOW>,
-			     <GIC_SPI 75 IRQ_TYPE_LEVEL_LOW>;
+			     <GIC_SPI 75 IRQ_TYPE_EDGE_FALLING>;
 		mediatek,md_id = <0>;
 		mediatek,cldma_capability = <6>;
+		clocks = <&infracfg_ao CLK_INFRA_CLDMA_BCLK>,
+			 <&infracfg_ao CLK_INFRA_CCIF_AP>,
+			 <&infracfg_ao CLK_INFRA_CCIF_MD>,
+			 <&infracfg_ao CLK_INFRA_CCIF1_AP>,
+			 <&infracfg_ao CLK_INFRA_CCIF1_MD>,
+			 <&infracfg_ao CLK_INFRA_CCIF2_AP>,
+			 <&infracfg_ao CLK_INFRA_CCIF2_MD>;
+		clock-names = "infra-cldma-bclk",
+			      "infra-ccif-ap",
+			      "infra-ccif-md",
+			      "infra-ccif1-ap",
+			      "infra-ccif1-md",
+			      "infra-ccif2-ap",
+			      "infra-ccif2-md";
 		power-domains = <&spm MT6768_POWER_DOMAIN_MD1>;
 		status = "disabled";
 	};

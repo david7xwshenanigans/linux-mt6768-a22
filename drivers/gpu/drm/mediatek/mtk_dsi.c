@@ -8,6 +8,7 @@
 #include <linux/component.h>
 #include <linux/iopoll.h>
 #include <linux/irq.h>
+#include <linux/moduleparam.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
@@ -226,6 +227,9 @@ struct mtk_dsi {
 #ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
 	unsigned long hs_rate;
 	struct mutex cmd_lock;
+	mtk_dsi_te_cb_t te_cb;
+	void *te_cb_data;
+	bool te_en;
 #endif
 
 	unsigned long mode_flags;
@@ -388,6 +392,12 @@ static void mtk_dsi_set_vm_cmd(struct mtk_dsi *dsi)
 	mtk_dsi_mask(dsi, dsi->driver_data->reg_vm_cmd_off, TS_VFP_EN, TS_VFP_EN);
 }
 
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+static bool cmd_te_sync = true;
+module_param(cmd_te_sync, bool, 0644);
+MODULE_PARM_DESC(cmd_te_sync, "Enable hardware EXT_TE sync in CMD mode");
+#endif
+
 static void mtk_dsi_rxtx_control(struct mtk_dsi *dsi)
 {
 	u32 regval, tmp_reg = 0;
@@ -406,8 +416,11 @@ static void mtk_dsi_rxtx_control(struct mtk_dsi *dsi)
 		regval |= DIS_EOT;
 
 #ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
-	if (!(dsi->mode_flags & MIPI_DSI_MODE_VIDEO))
+	if (!(dsi->mode_flags & MIPI_DSI_MODE_VIDEO)) {
 		writel(DSI_WMEM_CONTI, dsi->regs + DSI_MEM_CONTI);
+		if (cmd_te_sync && dsi->te_en)
+			regval |= EXT_TE_EN;
+	}
 #endif
 
 	writel(regval, dsi->regs + DSI_TXRX_CTRL);
@@ -627,6 +640,11 @@ static void mtk_dsi_set_interrupt_enable(struct mtk_dsi *dsi)
 {
 	u32 inten = LPRX_RD_RDY_INT_FLAG | CMD_DONE_INT_FLAG | VM_DONE_INT_FLAG;
 
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	if (!(dsi->mode_flags & MIPI_DSI_MODE_VIDEO) && cmd_te_sync)
+		inten |= TE_RDY_INT_FLAG;
+#endif
+
 	writel(inten, dsi->regs + DSI_INTEN);
 }
 
@@ -662,20 +680,35 @@ static s32 mtk_dsi_wait_for_irq_done(struct mtk_dsi *dsi, u32 irq_flag,
 static irqreturn_t mtk_dsi_irq(int irq, void *dev_id)
 {
 	struct mtk_dsi *dsi = dev_id;
-	u32 status, tmp;
+	u32 status, tmp, wait_status;
 	u32 flag = LPRX_RD_RDY_INT_FLAG | CMD_DONE_INT_FLAG | VM_DONE_INT_FLAG;
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	u32 te_flag = TE_RDY_INT_FLAG;
+
+	flag |= te_flag;
+#endif
 
 	status = readl(dsi->regs + DSI_INTSTA) & flag;
 
 	if (status) {
-		do {
-			mtk_dsi_mask(dsi, DSI_RACK, RACK, RACK);
-			tmp = readl(dsi->regs + DSI_INTSTA);
-		} while (tmp & DSI_BUSY);
+		wait_status = status & (LPRX_RD_RDY_INT_FLAG |
+					CMD_DONE_INT_FLAG | VM_DONE_INT_FLAG);
+		if (wait_status) {
+			do {
+				mtk_dsi_mask(dsi, DSI_RACK, RACK, RACK);
+				tmp = readl(dsi->regs + DSI_INTSTA);
+			} while (tmp & DSI_BUSY);
+		}
 
 		mtk_dsi_mask(dsi, DSI_INTSTA, status, 0);
-		mtk_dsi_irq_data_set(dsi, status);
-		wake_up(&dsi->irq_wait_queue);
+		if (wait_status) {
+			mtk_dsi_irq_data_set(dsi, wait_status);
+			wake_up(&dsi->irq_wait_queue);
+		}
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+		if ((status & te_flag) && dsi->te_cb)
+			dsi->te_cb(dsi->te_cb_data);
+#endif
 	}
 
 	return IRQ_HANDLED;
@@ -856,6 +889,11 @@ static void mtk_output_dsi_enable(struct mtk_dsi *dsi)
 #ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
 	if (dsi->mode_flags & MIPI_DSI_MODE_VIDEO)
 		mtk_dsi_start(dsi);
+	else if (cmd_te_sync) {
+		dsi->te_en = true;
+		mtk_dsi_mask(dsi, DSI_TXRX_CTRL, EXT_TE_EN, EXT_TE_EN);
+		mtk_dsi_mask(dsi, DSI_INTEN, TE_RDY_INT_FLAG, TE_RDY_INT_FLAG);
+	}
 #else
 	mtk_dsi_start(dsi);
 #endif
@@ -881,6 +919,25 @@ bool mtk_dsi_is_enabled(struct device *dev)
 	return dsi && dsi->enabled && dsi->refcount > 0;
 }
 
+void mtk_dsi_set_te_cb(struct device *dev, mtk_dsi_te_cb_t cb, void *data)
+{
+	struct mtk_dsi *dsi = dev_get_drvdata(dev);
+
+	if (!dsi)
+		return;
+
+	dsi->te_cb_data = data;
+	smp_wmb();
+	WRITE_ONCE(dsi->te_cb, cb);
+}
+
+bool mtk_dsi_cmd_te_enabled(struct device *dev)
+{
+	struct mtk_dsi *dsi = dev_get_drvdata(dev);
+
+	return dsi && dsi->te_en && cmd_te_sync;
+}
+
 void mtk_dsi_cmd_trigger(struct device *dev, struct mtk_mutex *mutex)
 {
 	struct mtk_dsi *dsi = dev_get_drvdata(dev);
@@ -903,8 +960,16 @@ void mtk_dsi_cmd_trigger(struct device *dev, struct mtk_mutex *mutex)
 	ret = readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
 				 !(val & DSI_BUSY), 10, 50000);
 	if (ret) {
-		dev_warn_once(dsi->host.dev,
-			      "CMD mode DSI busy timeout, resetting engine\n");
+		if (dsi->te_en) {
+			dev_warn_once(dsi->host.dev,
+				      "CMD mode EXT_TE wait timed out, falling back to free-run trigger\n");
+			dsi->te_en = false;
+			mtk_dsi_mask(dsi, DSI_TXRX_CTRL, EXT_TE_EN, 0);
+			mtk_dsi_mask(dsi, DSI_INTEN, TE_RDY_INT_FLAG, 0);
+		} else {
+			dev_warn_once(dsi->host.dev,
+				      "CMD mode DSI busy timeout, resetting engine\n");
+		}
 		if (mutex)
 			mtk_mutex_disable(mutex);
 		mtk_dsi_stop(dsi);
@@ -930,6 +995,12 @@ static void mtk_output_dsi_disable(struct mtk_dsi *dsi)
 {
 	if (!dsi->enabled)
 		return;
+
+#ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+	dsi->te_en = false;
+	mtk_dsi_mask(dsi, DSI_TXRX_CTRL, EXT_TE_EN, 0);
+	mtk_dsi_mask(dsi, DSI_INTEN, TE_RDY_INT_FLAG, 0);
+#endif
 
 	dsi->enabled = false;
 }

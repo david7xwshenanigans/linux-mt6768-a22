@@ -62,6 +62,14 @@
 #define MTK_SIP_DVFSRC_INIT		0x0
 #define MTK_SIP_DVFSRC_START		0x1
 
+#ifdef CONFIG_WMK_PATCH_MTK_DVFSRC_LEGACY
+#define MTK_SIP_SPM_FIRMWARE_STATUS	MTK_SIP_SMC_CMD(0x221)
+#define MTK_SIP_SPM_VCOREFS_ARGS	MTK_SIP_SMC_CMD(0x226)
+#define VCOREFS_SMC_CMD_0		0x0
+#define VCOREFS_SMC_CMD_1		0x1
+#define SPM_FLAG_RUN_COMMON_SCENARIO	BIT(10)
+#endif
+
 enum mtk_dvfsrc_bw_type {
 	DVFSRC_BW_AVG,
 	DVFSRC_BW_PEAK,
@@ -723,10 +731,40 @@ int mtk_dvfsrc_query_info(const struct device *dev, u32 cmd, int *data)
 }
 EXPORT_SYMBOL(mtk_dvfsrc_query_info);
 
+#ifdef CONFIG_WMK_PATCH_MTK_DVFSRC_LEGACY
+static bool mtk_dvfsrc_try_legacy_init(struct platform_device *pdev,
+				       struct mtk_dvfsrc *dvfsrc)
+{
+	struct arm_smccc_res ares;
+
+	if (!of_device_is_compatible(pdev->dev.of_node,
+				     "mediatek,mt6768-dvfsrc"))
+		return false;
+
+	dvfsrc->dram_type = 0;
+
+	arm_smccc_smc(MTK_SIP_SPM_FIRMWARE_STATUS, 0, 0, 0, 0, 0, 0, 0, &ares);
+	if (ares.a0 == 0) {
+		arm_smccc_smc(MTK_SIP_SPM_VCOREFS_ARGS, VCOREFS_SMC_CMD_0,
+			      0, dvfsrc->dram_type, 0, 0, 0, 0, &ares);
+		arm_smccc_smc(MTK_SIP_SPM_VCOREFS_ARGS, VCOREFS_SMC_CMD_1,
+			      SPM_FLAG_RUN_COMMON_SCENARIO, 0, 0, 0, 0, 0,
+			      &ares);
+	}
+
+	dev_info(&pdev->dev,
+		 "SMC 0x506 unsupported; using legacy MMIO DVFSRC mode\n");
+	return true;
+}
+#endif
+
 static int mtk_dvfsrc_probe(struct platform_device *pdev)
 {
 	struct arm_smccc_res ares;
 	struct mtk_dvfsrc *dvfsrc;
+#ifdef CONFIG_WMK_PATCH_MTK_DVFSRC_LEGACY
+	bool legacy_mode = false;
+#endif
 	int ret;
 
 	dvfsrc = devm_kzalloc_obj(&pdev->dev, *dvfsrc);
@@ -747,10 +785,16 @@ static int mtk_dvfsrc_probe(struct platform_device *pdev)
 
 	arm_smccc_smc(MTK_SIP_DVFSRC_VCOREFS_CONTROL, MTK_SIP_DVFSRC_INIT,
 		      0, 0, 0, 0, 0, 0, &ares);
-	if (ares.a0)
+	if (ares.a0) {
+#ifdef CONFIG_WMK_PATCH_MTK_DVFSRC_LEGACY
+		if (mtk_dvfsrc_try_legacy_init(pdev, dvfsrc))
+			legacy_mode = true;
+		else
+#endif
 		return dev_err_probe(&pdev->dev, -EINVAL, "DVFSRC init failed: %lu\n", ares.a0);
-
-	dvfsrc->dram_type = ares.a1;
+	} else {
+		dvfsrc->dram_type = ares.a1;
+	}
 	dev_dbg(&pdev->dev, "DRAM Type: %d\n", dvfsrc->dram_type);
 
 	/* Newer versions of the DVFSRC MCU have pre-programmed gear tables */
@@ -766,6 +810,11 @@ static int mtk_dvfsrc_probe(struct platform_device *pdev)
 	ret = devm_of_platform_populate(&pdev->dev);
 	if (ret)
 		return dev_err_probe(&pdev->dev, ret, "Failed to populate child devices\n");
+
+#ifdef CONFIG_WMK_PATCH_MTK_DVFSRC_LEGACY
+	if (legacy_mode)
+		return 0;
+#endif
 
 	/* Everything is set up - make it run! */
 	arm_smccc_smc(MTK_SIP_DVFSRC_VCOREFS_CONTROL, MTK_SIP_DVFSRC_START,

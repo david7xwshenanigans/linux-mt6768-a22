@@ -80,6 +80,8 @@ struct mtk_crtc {
 	spinlock_t			config_lock;
 #ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
 	bool				cmd_mode;
+	bool				cmd_dirty;
+	unsigned long			last_te_jiffies;
 	struct delayed_work		cmd_refresh_work;
 #endif
 
@@ -633,8 +635,12 @@ static void mtk_crtc_update_config(struct mtk_crtc *mtk_crtc, bool needs_vblank)
 		mtk_crtc->config_updating = false;
 		spin_unlock_irqrestore(&mtk_crtc->config_lock, flags);
 
-		if (mtk_dsi_is_enabled(dsi_comp->dev))
-			mtk_dsi_cmd_trigger(dsi_comp->dev, mtk_crtc->mutex);
+		if (mtk_dsi_is_enabled(dsi_comp->dev)) {
+			WRITE_ONCE(mtk_crtc->cmd_dirty, true);
+			if (!mtk_dsi_cmd_te_enabled(dsi_comp->dev))
+				mtk_dsi_cmd_trigger(dsi_comp->dev,
+						    mtk_crtc->mutex);
+		}
 		goto update_config_out;
 	}
 #endif
@@ -903,22 +909,37 @@ static void mtk_crtc_icc_put(void *data)
 }
 
 #ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
+static void mtk_crtc_cmd_te_cb(void *data)
+{
+	struct mtk_crtc *mtk_crtc = data;
+
+	WRITE_ONCE(mtk_crtc->last_te_jiffies, jiffies);
+	if (READ_ONCE(mtk_crtc->enabled) && mtk_crtc->cmd_mode)
+		mod_delayed_work(system_wq, &mtk_crtc->cmd_refresh_work, 0);
+}
+
 static void mtk_crtc_cmd_refresh_work_fn(struct work_struct *work)
 {
 	struct mtk_crtc *mtk_crtc = container_of(work, struct mtk_crtc,
 						 cmd_refresh_work.work);
 	struct mtk_ddp_comp *dsi_comp =
 		mtk_crtc->ddp_comp[mtk_crtc->ddp_comp_nr - 1];
+	bool te_active = mtk_dsi_cmd_te_enabled(dsi_comp->dev) &&
+			 time_before(jiffies,
+				     READ_ONCE(mtk_crtc->last_te_jiffies) +
+				     msecs_to_jiffies(100));
 
 	mutex_lock(&mtk_crtc->hw_lock);
 	if (mtk_crtc->enabled && mtk_crtc->cmd_mode &&
-	    mtk_dsi_is_enabled(dsi_comp->dev))
+	    mtk_dsi_is_enabled(dsi_comp->dev)) {
+		WRITE_ONCE(mtk_crtc->cmd_dirty, false);
 		mtk_dsi_cmd_trigger(dsi_comp->dev, mtk_crtc->mutex);
+	}
 	mutex_unlock(&mtk_crtc->hw_lock);
 
 	if (READ_ONCE(mtk_crtc->enabled) && mtk_crtc->cmd_mode)
 		schedule_delayed_work(&mtk_crtc->cmd_refresh_work,
-				      msecs_to_jiffies(33));
+				      msecs_to_jiffies(te_active ? 50 : 33));
 }
 #endif
 
@@ -951,9 +972,15 @@ static void mtk_crtc_atomic_enable(struct drm_crtc *crtc,
 	drm_crtc_vblank_on(crtc);
 	mtk_crtc->enabled = true;
 #ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
-	if (mtk_crtc->cmd_mode)
+	if (mtk_crtc->cmd_mode) {
+		struct mtk_ddp_comp *dsi_comp =
+			mtk_crtc->ddp_comp[mtk_crtc->ddp_comp_nr - 1];
+
+		WRITE_ONCE(mtk_crtc->last_te_jiffies, jiffies);
+		mtk_dsi_set_te_cb(dsi_comp->dev, mtk_crtc_cmd_te_cb, mtk_crtc);
 		schedule_delayed_work(&mtk_crtc->cmd_refresh_work,
 				      msecs_to_jiffies(33));
+	}
 #endif
 }
 
@@ -971,6 +998,10 @@ static void mtk_crtc_atomic_disable(struct drm_crtc *crtc,
 
 #ifdef CONFIG_WMK_PATCH_MTK_DSI_CMD_MODE
 	if (mtk_crtc->cmd_mode) {
+		struct mtk_ddp_comp *dsi_comp =
+			mtk_crtc->ddp_comp[mtk_crtc->ddp_comp_nr - 1];
+
+		mtk_dsi_set_te_cb(dsi_comp->dev, NULL, NULL);
 		mtk_crtc->enabled = false;
 		cancel_delayed_work_sync(&mtk_crtc->cmd_refresh_work);
 		mtk_crtc->enabled = true;

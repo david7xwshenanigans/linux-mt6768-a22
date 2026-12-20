@@ -1301,6 +1301,15 @@ config MEDIATEK_MT6359_AUXADC
 	  This driver can also be built as a module. If so, the module will be
 	  called mt6359-auxadc.
 
+config WMK_PATCH_MT6358_AUXADC_FIX
+	bool "Preserve shared MT6358 AUXADC RQST bits"
+	depends on MEDIATEK_MT6359_AUXADC
+	default n
+	help
+	  Use set/clear bits on AUXADC_RQST0/RQST1 instead of overwriting
+	  the entire register so hardware/modem/GPS auto-requests are not
+	  clobbered, and re-arm TSX/GPS request bits after AUXADC reset.
+
 config MEDIATEK_MT6360_ADC
 	tristate "Mediatek MT6360 ADC driver"
 	depends on MFD_MT6360

@@ -2322,6 +2322,18 @@ static const struct pmic_wrapper_type pwrap_mt6765 = {
 };
 
 static const struct pmic_wrapper_type pwrap_mt6768 = {
+#ifdef CONFIG_WMK_PATCH_PWRAP_MT6768_FIX
+	.regs = mt8183_regs,
+	.type = PWRAP_MT6768,
+	.arb_en_all = 0x3fa65,
+	.int_en_all = 0xfffffffe,
+	.int1_en_all = 0xeef7ffff,
+	.spi_w = PWRAP_MAN_CMD_SPI_WRITE,
+	.wdt_src = PWRAP_WDT_SRC_MASK_ALL,
+	.caps = PWRAP_CAP_INT1_EN | PWRAP_CAP_WDT_SRC1,
+	.init_reg_clock = pwrap_common_init_reg_clock,
+	.init_soc_specific = NULL,
+#else
 	.regs = mt8186_regs,
 	.type = PWRAP_MT6768,
 	.arb_en_all = 0xfb27f,
@@ -2332,6 +2344,7 @@ static const struct pmic_wrapper_type pwrap_mt6768 = {
 	.caps = PWRAP_CAP_INT1_EN | PWRAP_CAP_ARB_MT8186,
 	.init_reg_clock = pwrap_common_init_reg_clock,
 	.init_soc_specific = NULL,
+#endif
 };
 
 static const struct pmic_wrapper_type pwrap_mt6779 = {

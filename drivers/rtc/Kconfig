@@ -1979,6 +1979,16 @@ config RTC_DRV_MT6397
 
 	  If you want to use MediaTek(R) RTC interface, select Y or M here.
 
+config WMK_PATCH_MT6358_RTC_YEAR_OFFSET
+	bool "Use 1968 base year offset on MT6358/MT6397 RTC"
+	depends on RTC_DRV_MT6397
+	default n
+	help
+	  MediaTek/Samsung Android stores (year - 1968) in the 7-bit
+	  RTC_TC_YEA/RTC_AL_YEA registers instead of (year - 1900).
+	  Apply the +68/-68 offset directly and expose 1968..2095 range
+	  so mainline matches stock Android and TWRP time.
+
 config RTC_DRV_MT7622
 	tristate "MediaTek SoC based RTC"
 	depends on ARCH_MEDIATEK || COMPILE_TEST

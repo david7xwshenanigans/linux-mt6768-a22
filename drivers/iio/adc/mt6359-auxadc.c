@@ -622,6 +622,14 @@ static void mt6359_auxadc_reset(struct mt6359_auxadc *adc_dev)
 	/* De-assert ADC reset. No wait required, as pwrap takes care of that for us. */
 	regmap_clear_bits(regmap, cinfo->regs[PMIC_HK_TOP_RST_CON0], PMIC_RG_RESET_VAL);
 
+#ifdef CONFIG_WMK_PATCH_MT6358_AUXADC_FIX
+	/* Re-arm shared MT6358 TSX (RQST0 bit 7) and GPS/HW (RQST1 bit 6) bits */
+	if (cinfo->regs == mt6358_auxadc_regs) {
+		regmap_set_bits(regmap, cinfo->regs[PMIC_AUXADC_RQST0], BIT(7));
+		regmap_set_bits(regmap, cinfo->regs[PMIC_AUXADC_RQST1], BIT(6));
+	}
+#endif
+
 	/* Lock HK_TOP writes again */
 	if (cinfo->sec_unlock_key)
 		regmap_write(regmap, cinfo->regs[PMIC_HK_TOP_WKEY], 0);
@@ -653,7 +661,11 @@ static int mt6359_auxadc_sample_adc_val(struct mt6359_auxadc *adc_dev,
 	int ret;
 
 	/* Request to start sampling for ADC channel */
+#ifdef CONFIG_WMK_PATCH_MT6358_AUXADC_FIX
+	ret = regmap_set_bits(regmap, cinfo->regs[desc->req_idx], desc->req_mask);
+#else
 	ret = regmap_write(regmap, cinfo->regs[desc->req_idx], desc->req_mask);
+#endif
 	if (ret)
 		return ret;
 
@@ -728,7 +740,12 @@ static int mt6359_auxadc_read_adc(struct mt6359_auxadc *adc_dev,
 	 */
 	ret = mt6359_auxadc_sample_adc_val(adc_dev, chan, &val);
 
+#ifdef CONFIG_WMK_PATCH_MT6358_AUXADC_FIX
+	adc_stop_err = regmap_clear_bits(regmap, cinfo->regs[desc->req_idx],
+					 desc->req_mask);
+#else
 	adc_stop_err = regmap_write(regmap, cinfo->regs[desc->req_idx], 0);
+#endif
 	if (adc_stop_err) {
 		dev_warn(adc_dev->dev, "Could not stop the ADC: %d\n,", adc_stop_err);
 		adc_dev->timed_out = true;

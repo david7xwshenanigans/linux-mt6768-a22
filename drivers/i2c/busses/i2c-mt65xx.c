@@ -41,6 +41,7 @@
 #define I2C_SOFT_RST			0x0001
 #define I2C_HANDSHAKE_RST		0x0020
 #define I2C_FIFO_ADDR_CLR		0x0001
+#define I2C_FIFO_ADDR_CLR_MCH		0x0004
 #define I2C_DELAY_LEN			0x0002
 #define I2C_ST_START_CON		0x8001
 #define I2C_FS_START_CON		0x1800
@@ -293,6 +294,10 @@ struct mtk_i2c {
 
 	/* set in i2c probe */
 	void __iomem *base;		/* i2c base addr */
+#ifdef CONFIG_WMK_PATCH_I2C_MTK_MULTI_CH
+	void __iomem *base_top;		/* unshifted controller base */
+	u32 ch_offset;			/* multi-channel AP offset */
+#endif
 	void __iomem *pdmabase;		/* dma base address*/
 	struct clk_bulk_data clocks[I2C_MT65XX_CLK_MAX]; /* clocks for i2c */
 	bool have_pmic;			/* can use i2c pins from PMIC */
@@ -1070,7 +1075,15 @@ static int mtk_i2c_do_transfer(struct mtk_i2c *i2c, struct i2c_msg *msgs,
 	mtk_i2c_writew(i2c, restart_flag | I2C_HS_NACKERR | I2C_ACKERR |
 			    I2C_ARB_LOST | I2C_TRANSAC_COMP, OFFSET_INTR_STAT);
 
+#ifdef CONFIG_WMK_PATCH_I2C_MTK_MULTI_CH
+	if (i2c->ch_offset)
+		mtk_i2c_writew(i2c, I2C_FIFO_ADDR_CLR | I2C_FIFO_ADDR_CLR_MCH,
+			       OFFSET_FIFO_ADDR_CLR);
+	else
+		mtk_i2c_writew(i2c, I2C_FIFO_ADDR_CLR, OFFSET_FIFO_ADDR_CLR);
+#else
 	mtk_i2c_writew(i2c, I2C_FIFO_ADDR_CLR, OFFSET_FIFO_ADDR_CLR);
+#endif
 
 	/* Enable interrupt */
 	mtk_i2c_writew(i2c, restart_flag | I2C_HS_NACKERR | I2C_ACKERR |
@@ -1392,6 +1405,11 @@ static int mtk_i2c_parse_dt(struct device_node *np, struct mtk_i2c *i2c)
 	i2c->use_push_pull =
 		of_property_read_bool(np, "mediatek,use-push-pull");
 
+#ifdef CONFIG_WMK_PATCH_I2C_MTK_MULTI_CH
+	if (of_property_read_u32(np, "ch_offset_default", &i2c->ch_offset))
+		of_property_read_u32(np, "mediatek,ch-offset", &i2c->ch_offset);
+#endif
+
 	i2c_parse_fw_timings(i2c->dev, &i2c->timing_info, true);
 
 	return 0;
@@ -1446,6 +1464,16 @@ static int mtk_i2c_probe(struct platform_device *pdev)
 
 	if (i2c->have_pmic && !i2c->dev_comp->pmic_i2c)
 		return -EINVAL;
+
+#ifdef CONFIG_WMK_PATCH_I2C_MTK_MULTI_CH
+	i2c->base_top = i2c->base;
+	if (i2c->ch_offset) {
+		i2c->base = i2c->base_top + i2c->ch_offset;
+		dev_info(&pdev->dev,
+			 "using multi-channel AP register offset 0x%x\n",
+			 i2c->ch_offset);
+	}
+#endif
 
 	/* Fill in clk-bulk IDs */
 	for (i = 0; i < I2C_MT65XX_CLK_MAX; i++)

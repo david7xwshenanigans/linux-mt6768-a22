@@ -44,7 +44,7 @@ config ANDROID_BINDER_IPC_SELFTEST
 config WMK_PATCH_ION_SHIM
 	bool "Android ION Compatibility Shim (/dev/ion)"
 	depends on SHMEM
-	default y
+	default n
 	help
 	  Provides /dev/ion compatibility interface for legacy Android
 	  userspace blobs (Gralloc, Camera, MediaTek display).
@@ -57,7 +57,7 @@ config WMK_PATCH_MTK_DISP_SHIM
 config WMK_PATCH_ASHMEM_SHIM
 	bool "Android Ashmem Compatibility Shim (/dev/ashmem)"
 	depends on SHMEM
-	default y
+	default n
 	help
 	  Provides /dev/ashmem compatibility interface for legacy Android
 	  userspace binaries (HALs, libutils, libcutils).

@@ -102,7 +102,11 @@ static const struct regulator_ops dvfsrc_vcore_ops = {
 
 static const unsigned int mt6768_voltages[] = {
 	650000,
+#ifdef CONFIG_WMK_PATCH_MTK_DVFSRC_LEGACY
+	700000,
+#else
 	0,
+#endif
 	700000,
 	800000,
 };

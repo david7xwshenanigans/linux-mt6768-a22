@@ -55,6 +55,24 @@ config MTK_PMIC_WRAP
 	  on different MediaTek SoCs. The PMIC wrapper is a proprietary
 	  hardware to connect the PMIC.
 
+config WMK_PATCH_PWRAP_MT6768_FIX
+	bool "Use MT8183 register map for MT6768 PMIC Wrapper"
+	depends on MTK_PMIC_WRAP
+	default n
+	help
+	  MT6768 shares the MT8183 PMIC Wrapper register layout rather than
+	  MT8186. Using MT8186 offsets shifts INT1_EN/FLG/CLR by +0x0c and
+	  prevents clearing INT1 interrupts (such as int1=0x1000).
+
+config WMK_PATCH_MTK_DVFSRC_LEGACY
+	bool "Allow MT6768 DVFSRC fallback without SMC 0x506"
+	depends on MTK_DVFSRC
+	default n
+	help
+	  Allow MT6768 DVFSRC to fall back to legacy SPM VCOREFS SMC
+	  (0x82000226) or direct MMIO access when ATF returns
+	  SIP_SVC_E_NOT_SUPPORTED for mainline SMC 0x506.
+
 config MTK_REGULATOR_COUPLER
 	bool "MediaTek SoC Regulator Coupler" if COMPILE_TEST
 	default ARCH_MEDIATEK

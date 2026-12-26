@@ -120,16 +120,18 @@ static void aw8896_try_load_fw(struct aw8896_priv *aw)
 	ret = request_firmware_direct(&fw, "aw8896_fw_e.bin", aw->dev);
 	if (!ret && fw && fw->size > 0 && fw->size <= AW8896_MAX_FW_SIZE &&
 	    (fw->size % 2) == 0) {
-		regmap_write(aw->regmap, AW8896_REG_DSPMADD, AW8896_DSP_FW_BASE);
 		for (i = 0; i < fw->size; i += 2) {
 			u16 word = fw->data[i] | (fw->data[i + 1] << 8);
 
+			regmap_write(aw->regmap, AW8896_REG_DSPMADD,
+				     AW8896_DSP_FW_BASE + (i / 2));
 			regmap_write(aw->regmap, AW8896_REG_DSPMDAT, word);
 		}
-		regmap_write(aw->regmap, AW8896_REG_DSPMADD, AW8896_DSP_FW_BACKUP);
 		for (i = 0; i < fw->size; i += 2) {
 			u16 word = fw->data[i] | (fw->data[i + 1] << 8);
 
+			regmap_write(aw->regmap, AW8896_REG_DSPMADD,
+				     AW8896_DSP_FW_BACKUP + (i / 2));
 			regmap_write(aw->regmap, AW8896_REG_DSPMDAT, word);
 		}
 		aw->fw_loaded = true;
@@ -144,33 +146,51 @@ static void aw8896_try_load_fw(struct aw8896_priv *aw)
 
 static void aw8896_power_on(struct aw8896_priv *aw)
 {
-	unsigned int sysst = 0;
+	unsigned int sysst = 0, sysint = 0, sysctrl = 0, i2sctrl = 0;
+	bool pll_locked = false;
 	int i;
 
 	regmap_update_bits(aw->regmap, AW8896_REG_AMPDBG1,
 			   AW8896_AMPDBG1_OPD | AW8896_AMPDBG1_IPWM_20UA | 0x2,
 			   AW8896_AMPDBG1_OPD | 0x2);
 
+	/*
+	 * Match stock aw8896_start(): clear PWDN first with DSP bypassed,
+	 * wait for I2S PLL lock, then enable DSP (when fw is loaded) and unmute.
+	 */
 	regmap_update_bits(aw->regmap, AW8896_REG_SYSCTRL,
 			   AW8896_SYSCTRL_PWDN | AW8896_SYSCTRL_I2SEN |
 			   AW8896_SYSCTRL_RCV_MODE | AW8896_SYSCTRL_DSPBY,
-			   AW8896_SYSCTRL_I2SEN |
-			   (aw->fw_loaded ? 0 : AW8896_SYSCTRL_DSPBY));
+			   AW8896_SYSCTRL_I2SEN | AW8896_SYSCTRL_DSPBY);
 
 	regmap_update_bits(aw->regmap, AW8896_REG_I2SCFG,
 			   AW8896_I2SCFG_I2SRXEN, AW8896_I2SCFG_I2SRXEN);
 
 	for (i = 0; i < AW8896_START_RETRIES; i++) {
 		if (!regmap_read(aw->regmap, AW8896_REG_SYSST, &sysst) &&
-		    (sysst & AW8896_SYSST_PLLS))
+		    (sysst & AW8896_SYSST_PLLS)) {
+			pll_locked = true;
 			break;
+		}
 		usleep_range(1500, 2500);
 	}
+
+	if (pll_locked && aw->fw_loaded)
+		regmap_update_bits(aw->regmap, AW8896_REG_SYSCTRL,
+				   AW8896_SYSCTRL_DSPBY, 0);
 
 	regmap_update_bits(aw->regmap, AW8896_REG_DSPCFG,
 			   AW8896_DSPCFG_SMUTE, 0);
 	regmap_update_bits(aw->regmap, AW8896_REG_PWMCTRL,
 			   AW8896_PWMCTRL_HMUTE, 0);
+
+	regmap_read(aw->regmap, AW8896_REG_SYSCTRL, &sysctrl);
+	regmap_read(aw->regmap, AW8896_REG_I2SCTRL, &i2sctrl);
+	regmap_read(aw->regmap, AW8896_REG_SYSST, &sysst);
+	regmap_read(aw->regmap, AW8896_REG_SYSINT, &sysint);
+	dev_info(aw->dev,
+		 "power_on: pll=%d fw=%d SYSCTRL=0x%04x I2SCTRL=0x%04x SYSST=0x%04x SYSINT=0x%04x\n",
+		 pll_locked, aw->fw_loaded, sysctrl, i2sctrl, sysst, sysint);
 }
 
 static void aw8896_power_off(struct aw8896_priv *aw)

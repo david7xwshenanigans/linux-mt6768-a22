@@ -209,6 +209,36 @@ static struct attribute *a22_vib_timed_attrs[] = {
 };
 ATTRIBUTE_GROUPS(a22_vib_timed);
 
+static struct regulator *a22_vib_get_supply(struct device *dev)
+{
+	struct device_node *sup_np, *haptic_np;
+	struct regulator *reg;
+
+	sup_np = of_parse_phandle(dev->of_node, "dc_vib-supply", 0);
+	if (sup_np && of_device_is_available(sup_np)) {
+		of_node_put(sup_np);
+		return devm_regulator_get_optional(dev, "dc_vib");
+	}
+	of_node_put(sup_np);
+
+	reg = devm_regulator_get_optional(dev, "vdd");
+	if (!IS_ERR(reg) || PTR_ERR(reg) != -ENODEV)
+		return reg;
+
+	/*
+	 * Stock DTBO dc_vib-supply targets disabled ldo-vibr-stub; share the
+	 * real mt6358_vibr_reg referenced by mainline /vibrator with proper
+	 * -EPROBE_DEFER handling until mt6358-regulator probes.
+	 */
+	haptic_np = of_find_compatible_node(NULL, NULL, "regulator-haptic");
+	if (!haptic_np)
+		return ERR_PTR(-ENODEV);
+
+	reg = devm_of_regulator_get_optional(dev, haptic_np, "haptic");
+	of_node_put(haptic_np);
+	return reg;
+}
+
 static int a22_vib_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -221,7 +251,7 @@ static int a22_vib_probe(struct platform_device *pdev)
 
 	vib->dev = dev;
 	vib->intensity = 10000;
-	vib->vdd = devm_regulator_get(dev, "vdd");
+	vib->vdd = a22_vib_get_supply(dev);
 	if (IS_ERR(vib->vdd))
 		return dev_err_probe(dev, PTR_ERR(vib->vdd),
 				     "failed to get vibrator supply\n");

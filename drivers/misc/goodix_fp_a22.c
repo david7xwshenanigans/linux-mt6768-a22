@@ -275,18 +275,36 @@ static int gf_probe(struct platform_device *pdev)
 
 	gf->pwr_gpio = devm_a22_of_gpiod_get_optional(dev, "goodix,gpio_pwr",
 						      GPIOD_OUT_LOW, "gw3x-pwr");
-	if (IS_ERR(gf->pwr_gpio))
-		return PTR_ERR(gf->pwr_gpio);
+	if (IS_ERR(gf->pwr_gpio)) {
+		if (PTR_ERR(gf->pwr_gpio) == -EBUSY) {
+			dev_warn(dev, "power GPIO busy (held by DTBO fixed regulator); continuing without direct GPIO\n");
+			gf->pwr_gpio = NULL;
+		} else {
+			return PTR_ERR(gf->pwr_gpio);
+		}
+	}
 
 	gf->rst_gpio = devm_a22_of_gpiod_get_optional(dev, "goodix,gpio_reset",
 						      GPIOD_OUT_LOW, "gw3x-rst");
-	if (IS_ERR(gf->rst_gpio))
-		return PTR_ERR(gf->rst_gpio);
+	if (IS_ERR(gf->rst_gpio)) {
+		if (PTR_ERR(gf->rst_gpio) == -EBUSY) {
+			dev_warn(dev, "reset GPIO busy (held by DTBO pinctrl); continuing without direct GPIO\n");
+			gf->rst_gpio = NULL;
+		} else {
+			return PTR_ERR(gf->rst_gpio);
+		}
+	}
 
 	gf->irq_gpio = devm_a22_of_gpiod_get_optional(dev, "goodix,gpio_irq",
 						      GPIOD_IN, "gw3x-irq");
-	if (IS_ERR(gf->irq_gpio))
-		return PTR_ERR(gf->irq_gpio);
+	if (IS_ERR(gf->irq_gpio)) {
+		if (PTR_ERR(gf->irq_gpio) == -EBUSY) {
+			dev_warn(dev, "IRQ GPIO busy; continuing without direct IRQ\n");
+			gf->irq_gpio = NULL;
+		} else {
+			return PTR_ERR(gf->irq_gpio);
+		}
+	}
 
 	gf->spi_clk = devm_clk_get_optional(dev, "spi-clk");
 	if (IS_ERR(gf->spi_clk))

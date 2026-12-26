@@ -235,12 +235,18 @@
 		haptic-supply = <&mt6358_vibr_reg>;
 		min-microvolt = <3300000>;
 		max-microvolt = <3300000>;
+		/*
+		 * Disabled when a22_vib_compat owns mt6358_vibr_reg via the
+		 * stock DTBO dc_vibrator node (regulator-haptic requests
+		 * exclusive access and returns -EBUSY).
+		 */
+		status = "disabled";
 	};
 
-	vibrator-compat {
-		compatible = "a22,vibrator-compat";
-		vdd-supply = <&mt6358_vibr_reg>;
-	};
+	/*
+	 * Stock DTBO already provides samsung_mobile_device:dc_vibrator
+	 * (compatible = "samsung,dc_vibrator") matched by a22_vib_compat.
+	 */
 
 	/*
 	 * Root-level MMC controllers so device_rename() exposes

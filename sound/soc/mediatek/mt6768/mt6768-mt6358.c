@@ -358,6 +358,18 @@ static int mt6768_mt6358_dev_probe(struct platform_device *pdev)
 			of_node_put(child);
 		}
 	}
+	if (!speaker_node) {
+		struct device_node *np = of_find_compatible_node(NULL, NULL,
+								 "awinic,aw8896");
+
+		if (!np)
+			np = of_find_compatible_node(NULL, NULL,
+						     "mediatek,speaker_amp");
+		if (np && of_device_is_available(np))
+			speaker_node = np;
+		else
+			of_node_put(np);
+	}
 
 	card->num_dapm_routes = ARRAY_SIZE(mt6768_mt6358_dapm_routes) -
 				(speaker_node ? 0 : 1);
@@ -378,6 +390,9 @@ static int mt6768_mt6358_dev_probe(struct platform_device *pdev)
 		     of_device_is_compatible(speaker_node, "mediatek,speaker_amp")))
 			dai_name = "aw8896-aif";
 
+		dev_info(&pdev->dev, "speaker-codec=%pOF dai=%s\n",
+			 speaker_node, dai_name ? dai_name : "none");
+
 		if (dai_name) {
 			for_each_card_prelinks(card, i, dai_link) {
 				if (strcmp(dai_link->name, "I2S3") == 0 ||
@@ -385,6 +400,8 @@ static int mt6768_mt6358_dev_probe(struct platform_device *pdev)
 					dai_link->codecs->dai_name = dai_name;
 			}
 		}
+	} else {
+		dev_info(&pdev->dev, "speaker-codec=none (using dummy codec)\n");
 	}
 
 	for_each_card_prelinks(card, i, dai_link) {

@@ -879,21 +879,26 @@ static int mt6768_afe_runtime_suspend(struct device *dev)
 {
 	struct mtk_base_afe *afe = dev_get_drvdata(dev);
 	struct mt6768_afe_private *afe_priv = afe->platform_priv;
+	bool skip_regmap = (!afe->regmap || afe_priv->pm_runtime_bypass_reg_ctl);
 
-	if (!afe->regmap || afe_priv->pm_runtime_bypass_reg_ctl)
-		goto skip_regmap;
+	if (!skip_regmap) {
+		/* disable AFE */
+		regmap_update_bits(afe->regmap, AFE_DAC_CON0, 0x1, 0x0);
 
-	/* disable AFE */
-	regmap_update_bits(afe->regmap, AFE_DAC_CON0, 0x1, 0x0);
+		/* clear all irq status */
+		regmap_update_bits(afe->regmap, AFE_IRQ_MCU_CLR, 0xffff, 0xffff);
+	}
 
-	/* clear all irq status */
-	regmap_update_bits(afe->regmap, AFE_IRQ_MCU_CLR, 0xffff, 0xffff);
-
-	regcache_cache_only(afe->regmap, true);
-	regcache_mark_dirty(afe->regmap);
-
-skip_regmap:
+	/*
+	 * Disable audiosys clocks before entering cache-only mode because
+	 * clk-mt6768-audio shares the parent syscon regmap (AUDIO_TOP_CON0).
+	 */
 	mt6768_afe_disable_clock(afe);
+
+	if (!skip_regmap) {
+		regcache_cache_only(afe->regmap, true);
+		regcache_mark_dirty(afe->regmap);
+	}
 	return 0;
 }
 
@@ -901,16 +906,26 @@ static int mt6768_afe_runtime_resume(struct device *dev)
 {
 	struct mtk_base_afe *afe = dev_get_drvdata(dev);
 	struct mt6768_afe_private *afe_priv = afe->platform_priv;
+	bool skip_regmap = (!afe->regmap || afe_priv->pm_runtime_bypass_reg_ctl);
 	int ret;
 
-	ret = mt6768_afe_enable_clock(afe);
-	if (ret)
-		return ret;
+	/*
+	 * Exit cache-only mode before enabling audiosys clocks so
+	 * clk_prepare_enable(aud_afe) clears AUDIO_TOP_CON0[2] in hardware.
+	 */
+	if (!skip_regmap)
+		regcache_cache_only(afe->regmap, false);
 
-	if (!afe->regmap || afe_priv->pm_runtime_bypass_reg_ctl)
+	ret = mt6768_afe_enable_clock(afe);
+	if (ret) {
+		if (!skip_regmap)
+			regcache_cache_only(afe->regmap, true);
+		return ret;
+	}
+
+	if (skip_regmap)
 		return 0;
 
-	regcache_cache_only(afe->regmap, false);
 	regcache_sync(afe->regmap);
 
 	/* enable audio sys DCM for power saving */

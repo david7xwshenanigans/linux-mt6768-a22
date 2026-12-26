@@ -501,9 +501,9 @@ static int cfm_ioc_epa_info_hdlr(unsigned long usr_arg)
 	int err;
 	struct connfem_epaelna_fem_info fem_info;
 
-	if (!usr_arg) {
+	if (!usr_arg || !access_ok((void __user *)usr_arg, sizeof(fem_info))) {
 		pr_info("%s, invalid parameter", __func__);
-		return -EINVAL;
+		return usr_arg ? -EFAULT : -EINVAL;
 	}
 
 	err = connfem_epaelna_get_fem_info(&fem_info);

@@ -25,21 +25,34 @@
 #include <linux/pm_runtime.h>
 #include <linux/clk.h>
 #include <linux/clk-provider.h>
+#include <linux/mutex.h>
 #include <linux/regulator/consumer.h>
 
 #include "mali_kbase_config_platform.h"
+
+/*
+ * Track which regulators this driver actually enabled so runtime suspend
+ * never disables a shared supply (e.g. mt6358_vgpu_reg) owned by the MFG
+ * power domain.
+ */
+static DEFINE_MUTEX(a22_gpu_reg_lock);
+static bool a22_gpu_reg_enabled[BASE_MAX_NR_CLOCKS_REGULATORS];
 
 static void enable_gpu_power_control(struct kbase_device *kbdev)
 {
 	unsigned int i;
 
 #if defined(CONFIG_REGULATOR)
+	mutex_lock(&a22_gpu_reg_lock);
 	for (i = 0; i < kbdev->nr_regulators; i++) {
 		if (WARN_ON(kbdev->regulators[i] == NULL))
 			;
-		else if (!regulator_is_enabled(kbdev->regulators[i]))
-			WARN_ON(regulator_enable(kbdev->regulators[i]));
+		else if (!a22_gpu_reg_enabled[i]) {
+			if (!WARN_ON(regulator_enable(kbdev->regulators[i])))
+				a22_gpu_reg_enabled[i] = true;
+		}
 	}
+	mutex_unlock(&a22_gpu_reg_lock);
 #endif
 
 	for (i = 0; i < kbdev->nr_clocks; i++) {
@@ -64,12 +77,16 @@ static void disable_gpu_power_control(struct kbase_device *kbdev)
 	}
 
 #if defined(CONFIG_REGULATOR)
+	mutex_lock(&a22_gpu_reg_lock);
 	for (i = 0; i < kbdev->nr_regulators; i++) {
 		if (WARN_ON(kbdev->regulators[i] == NULL))
 			;
-		else if (regulator_is_enabled(kbdev->regulators[i]))
-			WARN_ON(regulator_disable(kbdev->regulators[i]));
+		else if (a22_gpu_reg_enabled[i]) {
+			if (!WARN_ON(regulator_disable(kbdev->regulators[i])))
+				a22_gpu_reg_enabled[i] = false;
+		}
 	}
+	mutex_unlock(&a22_gpu_reg_lock);
 #endif
 
 }

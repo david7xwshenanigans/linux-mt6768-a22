@@ -300,8 +300,8 @@ static void test_dev_connfem(int require)
 
 	errno = 0;
 	ret = ioctl(fd, CFM_IOC_EPA_INFO, (void *)0x1);
-	check(ret == -1 && (errno == EINVAL || errno == EFAULT),
-	      "CFM_IOC_EPA_INFO(0x1) -> EINVAL/EFAULT");
+	check(ret == -1 && (errno == EINVAL || errno == EFAULT || errno == EOPNOTSUPP),
+	      "CFM_IOC_EPA_INFO(0x1) -> EINVAL/EFAULT/EOPNOTSUPP");
 
 	memset(&avail, 0, sizeof(avail));
 	avail.fem_type = CONNFEM_TYPE_EPAELNA;

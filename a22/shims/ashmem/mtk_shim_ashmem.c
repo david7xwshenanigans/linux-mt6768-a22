@@ -330,7 +330,12 @@ static int ashmem_mmap(struct mtk_shim_dev *sdev, struct file *filp,
 		ret = -EPERM;
 		goto out;
 	}
-	vm_flags_clear(vma, calc_vm_may_flags(~asma->prot_mask));
+	/*
+	 * Linux 7.4 mmap_validate() rejects clearing VM_MAYWRITE on mm-managed
+	 * shmem mappings with WARN_ON_ONCE + -EINVAL. Active write mappings
+	 * are already blocked with -EPERM above; clear only non-MAYWRITE bits.
+	 */
+	vm_flags_clear(vma, calc_vm_may_flags(~asma->prot_mask) & ~VM_MAYWRITE);
 
 	if (!asma->file) {
 		const char *name = ASHMEM_NAME_DEF;

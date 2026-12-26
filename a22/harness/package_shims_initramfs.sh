@@ -15,6 +15,7 @@ OUT="$ALPINE/ramdisk-shims.cpio.gz"
 STAGE_ONLY=0
 NO_BUILD=0
 WITH_EXT=0
+USE_XZ=0
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -22,6 +23,7 @@ while [ $# -gt 0 ]; do
 	--stage-only) STAGE_ONLY=1; shift ;;
 	--no-build) NO_BUILD=1; shift ;;
 	--with-ext) WITH_EXT=1; shift ;;
+	--xz) USE_XZ=1; OUT="$ALPINE/ramdisk-shims.cpio.xz"; shift ;;
 	*) echo "Unknown arg: $1" >&2; exit 2 ;;
 	esac
 done
@@ -47,20 +49,23 @@ cp -a "$ROOTFS/." "$STAGE/"
 
 mkdir -p "$STAGE/lib/modules/a22-shims" "$STAGE/usr/local/bin" "$STAGE/etc/a22"
 
-echo "==> Installing .ko shims..."
+STRIP="$(command -v llvm-strip || command -v aarch64-linux-gnu-strip || true)"
+
+echo "==> Installing .ko shims (stripped --strip-unneeded)..."
 KO_COUNT=0
 for ko in "$A22/shims/"*/*.ko; do
 	[ -f "$ko" ] || continue
-	cp -f "$ko" "$STAGE/lib/modules/a22-shims/"
+	dest="$STAGE/lib/modules/a22-shims/$(basename "$ko")"
+	cp -f "$ko" "$dest"
+	[ -n "$STRIP" ] && "$STRIP" --strip-unneeded "$dest"
 	KO_COUNT=$((KO_COUNT + 1))
 done
 echo "  installed $KO_COUNT shim .ko module(s)"
 
 EXT_COUNT=0
 if [ "$WITH_EXT" -eq 1 ]; then
-	echo "==> Installing stripped ext-modules .ko..."
+	echo "==> Installing stripped ext-modules .ko (--strip-unneeded)..."
 	mkdir -p "$STAGE/lib/modules/a22-ext"
-	STRIP="$(command -v llvm-strip || command -v aarch64-linux-gnu-strip || true)"
 	for ko in \
 		"$A22/ext-modules/connsys/connfem/connfem.ko" \
 		"$A22/ext-modules/connsys/common/wmt_drv.ko" \
@@ -71,13 +76,13 @@ if [ "$WITH_EXT" -eq 1 ]; then
 		[ -f "$ko" ] || continue
 		dest="$STAGE/lib/modules/a22-ext/$(basename "$ko")"
 		cp -f "$ko" "$dest"
-		[ -n "$STRIP" ] && "$STRIP" --strip-debug "$dest"
+		[ -n "$STRIP" ] && "$STRIP" --strip-unneeded "$dest"
 		EXT_COUNT=$((EXT_COUNT + 1))
 	done
 	echo "  installed $EXT_COUNT stripped ext .ko module(s)"
 fi
 
-echo "==> Installing static aarch64 smoke tests..."
+echo "==> Installing static aarch64 smoke tests (stripped --strip-all)..."
 TEST_COUNT=0
 for t in "$A22/shims/"*/tests/test_* \
 	 $( [ "$WITH_EXT" -eq 1 ] && echo "$A22/ext-modules/connsys/"*/tests/test_* "$A22/ext-modules/mali_kbase/tests/test_"* ); do
@@ -85,18 +90,34 @@ for t in "$A22/shims/"*/tests/test_* \
 	case "$t" in
 	*.c|*.h|*.o) continue ;;
 	esac
-	cp -f "$t" "$STAGE/usr/local/bin/"
-	chmod 0755 "$STAGE/usr/local/bin/$(basename "$t")"
+	dest="$STAGE/usr/local/bin/$(basename "$t")"
+	cp -f "$t" "$dest"
+	[ -n "$STRIP" ] && "$STRIP" --strip-all "$dest"
+	chmod 0755 "$dest"
 	TEST_COUNT=$((TEST_COUNT + 1))
 done
 echo "  installed $TEST_COUNT test binary(ies)"
 
-echo "==> Installing a22-dump-stats, audit_nodes.txt, and a22-test-shims..."
+echo "==> Installing a22-dump-stats, a22-test-all, audit_nodes.txt, and a22-test-shims..."
 cp -f "$ALPINE/a22-dump-stats.sh" "$STAGE/usr/local/bin/a22-dump-stats"
 chmod 0755 "$STAGE/usr/local/bin/a22-dump-stats"
+if [ -f "$ALPINE/a22-test-all.sh" ]; then
+	cp -f "$ALPINE/a22-test-all.sh" "$STAGE/usr/local/bin/a22-test-all"
+	chmod 0755 "$STAGE/usr/local/bin/a22-test-all"
+fi
 
 if [ -f "$A22/tracker/audit_nodes.txt" ]; then
 	cp -f "$A22/tracker/audit_nodes.txt" "$STAGE/etc/a22/audit_nodes.txt"
+fi
+
+if [ -d "$A22/ref/dump-a22/vendor/firmware" ]; then
+	mkdir -p "$STAGE/vendor/firmware"
+	for fw in aw8896_reg.bin aw8896_fw_e.bin aw8896_cfg.bin; do
+		if [ -f "$A22/ref/dump-a22/vendor/firmware/$fw" ]; then
+			cp -f "$A22/ref/dump-a22/vendor/firmware/$fw" "$STAGE/vendor/firmware/$fw"
+			echo "  staged firmware: /vendor/firmware/$fw"
+		fi
+	done
 fi
 
 cat <<'EOF' > "$STAGE/usr/local/bin/a22-test-shims"
@@ -143,13 +164,14 @@ done
 
 echo ""
 echo "=== [2/4] Running shim smoke tests ==="
-for t in /usr/local/bin/test_*; do
+for name in test_core test_ashmem test_ccci test_disp test_ged test_ion test_isp test_sec; do
+	t="/usr/local/bin/$name"
 	[ -x "$t" ] || continue
-	echo "--- $(basename "$t") ---"
+	echo "--- $name ---"
 	if "$t"; then
-		echo "  [PASS] $(basename "$t")"
+		echo "  [PASS] $name"
 	else
-		echo "  [FAIL] $(basename "$t")"
+		echo "  [FAIL] $name"
 		FAIL=1
 	fi
 done
@@ -188,5 +210,9 @@ if [ "$STAGE_ONLY" -eq 1 ]; then
 fi
 
 echo "==> Packing $OUT..."
-(cd "$STAGE" && find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -9 > "$OUT")
+if [ "$USE_XZ" -eq 1 ]; then
+	(cd "$STAGE" && find . -print0 | cpio --null -o -H newc 2>/dev/null | xz -9 --check=crc32 -T0 > "$OUT")
+else
+	(cd "$STAGE" && find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -9 > "$OUT")
+fi
 ls -lh "$OUT"

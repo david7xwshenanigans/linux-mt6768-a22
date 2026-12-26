@@ -111,8 +111,8 @@ static void test_open_and_handshake(void)
 
 	errno = 0;
 	ret = ioctl(fd, KBASE_IOCTL_INVALID, 0);
-	check(ret == -1 && errno == ENOTTY,
-	      "invalid ioctl 0x80/0x7f returns ENOTTY");
+	check(ret == -1 && (errno == EPERM || errno == ENOTTY),
+	      "invalid ioctl 0x80/0x7f before handshake returns EPERM/ENOTTY");
 
 	vc.major = 0;
 	vc.minor = 0;

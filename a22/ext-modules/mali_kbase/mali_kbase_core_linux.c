@@ -117,7 +117,9 @@
 #include <mali_kbase_config.h>
 
 #include <linux/pm_opp.h>
+#include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
+#include <linux/of.h>
 
 #include <tl/mali_kbase_timeline.h>
 
@@ -548,7 +550,7 @@ static int get_irqs(struct kbase_device *kbdev, struct platform_device *pdev)
 		 * first then try using Lower case names. If both attempts fail then
 		 * we assume there is no IRQ resource specified for the GPU.
 		 */
-		irq = platform_get_irq_byname(pdev, irq_names_caps[i]);
+		irq = platform_get_irq_byname_optional(pdev, irq_names_caps[i]);
 		if (irq < 0) {
 			static const char *const irq_names[] = { "job", "mmu", "gpu" };
 
@@ -4912,7 +4914,8 @@ int power_control_init(struct kbase_device *kbdev)
 	int err = 0;
 	unsigned int i;
 #if defined(CONFIG_REGULATOR)
-	static const char *const regulator_names[] = { "mali", "shadercores" };
+	static const char *const regulator_names[] = { "mali", "shadercores", NULL };
+	static const char *const regulator_names_single[] = { "mali", NULL };
 	BUILD_BUG_ON(ARRAY_SIZE(regulator_names) < BASE_MAX_NR_CLOCKS_REGULATORS);
 #endif /* CONFIG_REGULATOR */
 
@@ -4992,7 +4995,11 @@ int power_control_init(struct kbase_device *kbdev)
 #if defined(CONFIG_REGULATOR)
 #if (KERNEL_VERSION(6, 0, 0) <= LINUX_VERSION_CODE)
 	if (kbdev->nr_regulators > 0) {
-		kbdev->token = dev_pm_opp_set_regulators(kbdev->dev, regulator_names);
+		const char *const *opp_reg_names =
+			(kbdev->nr_regulators == 1) ? regulator_names_single :
+						      regulator_names;
+
+		kbdev->token = dev_pm_opp_set_regulators(kbdev->dev, opp_reg_names);
 
 		if (kbdev->token < 0) {
 			err = kbdev->token;
@@ -6443,12 +6450,87 @@ int kbase_backend_devfreq_init(struct kbase_device *kbdev)
 	return 0;
 }
 
+struct kbase_a22_pd_ctx {
+	int count;
+	struct device *devs[4];
+	struct device_link *links[4];
+};
+
+static void kbase_a22_pd_detach(void *data)
+{
+	struct kbase_a22_pd_ctx *ctx = data;
+	int i;
+
+	for (i = ctx->count - 1; i >= 0; i--) {
+		if (ctx->links[i])
+			device_link_del(ctx->links[i]);
+		if (!IS_ERR_OR_NULL(ctx->devs[i]))
+			dev_pm_domain_detach(ctx->devs[i], true);
+	}
+	kfree(ctx);
+}
+
+static int kbase_a22_attach_multi_pd(struct platform_device *pdev)
+{
+	struct device *dev = &pdev->dev;
+	struct kbase_a22_pd_ctx *ctx;
+	int num_pd, i, ret;
+
+	if (dev->pm_domain || !dev->of_node)
+		return 0;
+
+	num_pd = of_count_phandle_with_args(dev->of_node, "power-domains",
+					    "#power-domain-cells");
+	if (num_pd <= 1)
+		return 0;
+
+	if (num_pd > ARRAY_SIZE(ctx->devs))
+		num_pd = ARRAY_SIZE(ctx->devs);
+
+	ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
+	if (!ctx)
+		return -ENOMEM;
+
+	for (i = 0; i < num_pd; i++) {
+		struct device *pd_dev;
+		struct device_link *link;
+
+		pd_dev = dev_pm_domain_attach_by_id(dev, i);
+		if (IS_ERR(pd_dev)) {
+			ret = PTR_ERR(pd_dev);
+			dev_err(dev, "failed to attach power-domain %d: %d\n", i, ret);
+			kbase_a22_pd_detach(ctx);
+			return ret;
+		}
+		ctx->devs[i] = pd_dev;
+		link = device_link_add(dev, pd_dev,
+				       DL_FLAG_PM_RUNTIME | DL_FLAG_STATELESS |
+				       DL_FLAG_RPM_ACTIVE);
+		if (!link) {
+			dev_err(dev, "failed to link power-domain %d\n", i);
+			ctx->count = i + 1;
+			kbase_a22_pd_detach(ctx);
+			return -EINVAL;
+		}
+		ctx->links[i] = link;
+		ctx->count = i + 1;
+	}
+
+	return devm_add_action_or_reset(dev, kbase_a22_pd_detach, ctx);
+}
+
 static int kbase_platform_device_probe(struct platform_device *pdev)
 {
 	struct kbase_device *kbdev;
 	int err = 0;
 
 	mali_kbase_print_cs_experimental();
+
+	err = kbase_a22_attach_multi_pd(pdev);
+	if (err) {
+		dev_err(&pdev->dev, "Multi power-domain attach failed: %d\n", err);
+		return err;
+	}
 
 	kbdev = kbase_device_alloc();
 	if (!kbdev) {
